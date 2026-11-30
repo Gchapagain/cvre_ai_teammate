@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import db
-from services import gemini
+from services import gemini, permissions
 from services.connections.base import CONNECTED, DEMO, NEEDS_LICENSE, NOT_SET_UP, Adapter, SourceError
 from services.connections.demo import LICENSE_NOTE, CoStarDemo, LinkedInDemo, LoopNetCrexiDemo, RedfinDemo, ZillowDemo
 from services.connections.imported import ImportAdapter
@@ -49,6 +49,7 @@ def states(db_path=None, adapters=None):
                    "last_used_at": rows.get(a.id, {}).get("last_used_at")} for a in adapters or all_adapters()}
 
 
+@permissions.allowed(permissions.ANALYST)
 def set_enabled(connection_id, enabled, db_path=None):
     """Switch a source on or off (a broker's choice on the Connections page)."""
     db.init_db(db_path)
@@ -106,6 +107,7 @@ def runnable(adapter, enabled):
     return adapter.runs_on_research and enabled and adapter.status(enabled) in (CONNECTED, DEMO)
 
 
+@permissions.allowed(permissions.ANALYST)
 def run_research(deal, db_path=None, adapters=None, force=False, progress=lambda name, message: None, now=None):
     """Run every switched-on source for a deal, one at a time. One failing never stops the others.
 
@@ -148,6 +150,7 @@ def run_research(deal, db_path=None, adapters=None, force=False, progress=lambda
     return results
 
 
+@permissions.allowed(permissions.ANALYST)
 def import_report(deal_id, filename, data, publisher, tier, db_path=None, client=None):
     """Read an imported report and save its findings. One Gemini request. Returns the findings."""
     adapter = ImportAdapter(client=client)

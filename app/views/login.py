@@ -1,10 +1,18 @@
-"""Login for brokers: a brand panel on the left and a sign-in card on the right. Demo sign-in only."""
+"""Login: a brand panel on the left and a sign-in card on the right. Choose a role first, then say who you are.
+
+A prototype sign-in, not real security: no password is asked for or stored, and the Google and Microsoft
+buttons do not contact anyone. An analyst also gives the Broker ID of the broker they work for.
+"""
 
 import streamlit as st
 
-from app import icons, queries, style
+from app import access, icons, style
+from services import employees
+from services.permissions import ADMIN, ANALYST, BROKER, ROLES
 
-ROLE = "Broker"  # the only user type
+ROLE_NOTES = {ADMIN: ("People and access", ":material/admin_panel_settings:"),
+              BROKER: ("Your deals, OMs and memos", ":material/handshake:"),
+              ANALYST: ("Documents, numbers and review", ":material/query_stats:")}
 POINTS = [
     (icons.FLAG, "Flags problems, never hides them"),
     (icons.CITE, "Cites where every number came from"),
@@ -38,6 +46,19 @@ PAGE_CSS = f"""
 .login-note {{ font-size: 0.8rem; color: var(--ink-soft); text-align: center; margin-top: var(--s1);
   padding-top: var(--s2); border-top: 1px solid var(--line); }}
 
+/* The three roles: one button each, the chosen one filled in. */
+.st-key-login_roles {{ display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px !important; }}
+.st-key-login_roles > div, .st-key-login_roles .stButton {{ width: 100% !important; min-width: 0; }}
+[class*="st-key-login_role_"] button {{ width: 100%; min-height: 76px; padding: 8px 2px !important; }}
+[class*="st-key-login_role_"] button > div {{ overflow: visible; }}
+[class*="st-key-login_role_"] button > div > span {{ flex-direction: column !important; gap: 4px; align-items: center !important; }}
+[class*="st-key-login_role_"] button p {{ font-size: 0.86rem; font-weight: 600; white-space: nowrap; }}
+[class*="st-key-login_role_"] button [data-testid="stIconMaterial"] {{ font-size: 24px; margin: 0; color: var(--gold); }}
+.st-key-login_card .stTextInput {{ margin-bottom: 0; }}
+.login-role-note {{ color: var(--ink-soft); font-size: 0.9rem; }}
+.st-key-login_samples {{ gap: 0 8px !important; flex-wrap: wrap !important; }}
+.st-key-login_samples button {{ min-height: 32px; padding: 0 4px; text-decoration: underline; border: none; }}
+
 /* Phones: the brand panel becomes a short header band above the card, both full width. */
 @media (max-width: {style.PHONE_MAX}px) {{
   .block-container {{ padding: 0 16px 32px !important; }}
@@ -62,9 +83,27 @@ PAGE_CSS = f"""
 """
 
 
+def _choose(role):
+    if st.session_state.get("login_role") != role:
+        st.session_state.login_role = role
+        st.session_state.login_email = st.session_state.login_broker_id = ""
+        st.session_state.pop("login_error", None)
+
+
+def _fill_in(email, broker_id):
+    st.session_state.login_email = email
+    st.session_state.login_broker_id = broker_id
+    st.session_state.pop("login_error", None)
+
+
 def _sign_in():
-    st.session_state.user = queries.demo_user(ROLE)
-    st.session_state.page = "home"
+    try:
+        user = employees.sign_in(st.session_state.get("login_role"), st.session_state.get("login_email"),
+                                 st.session_state.get("login_broker_id"))
+    except employees.SignInError as error:
+        st.session_state.login_error = str(error)
+    else:
+        access.start_session(user)
 
 
 def _left_panel():
@@ -77,18 +116,43 @@ def _left_panel():
     )
 
 
+def _form(role):
+    style.html(f'<div class="login-role-note">{ROLE_NOTES[role][0]}</div>')
+    st.text_input("Your email", key="login_email", placeholder="name@example.com")
+    if role == ANALYST:
+        st.text_input("Broker ID of the broker you work for", key="login_broker_id", placeholder="BRK-1001")
+    if st.session_state.get("login_error"):
+        st.error(st.session_state.login_error)
+    for provider in ("Google", "Microsoft"):
+        st.button(f"Continue with {provider}", key=f"sign_in_{provider.lower()}", on_click=_sign_in, width="stretch")
+    people = employees.samples(role)
+    if people:
+        with st.container(key="login_samples", horizontal=True, vertical_alignment="center"):
+            st.markdown('<div class="login-role-note">Fill in a sample person:</div>', unsafe_allow_html=True, width="content")
+            for number, (name, email, broker_id) in enumerate(people):
+                st.button(name, key=f"login_sample_{number}", type="tertiary", on_click=_fill_in, args=(email, broker_id))
+
+
 def render():
     style.html(PAGE_CSS)
     _left_panel()
     with st.container(key="login_card"):
         style.html('<div class="login-title">Welcome back</div>'
-                   '<div class="login-sub">Sign in to review your deals.</div>'
-                   '<div class="login-step">Broker sign-in</div>')
-        ready = queries.demo_user(ROLE) is not None
-        if not ready:  # a database seeded before Broker became the only role
-            st.warning("The sample data is from an older version. Stop the app, run "
-                       "`.venv/bin/python seed.py --reset`, then start it again.")
-        for provider in ("Google", "Microsoft"):
-            st.button(f"Continue with {provider}", key=f"sign_in_{provider.lower()}", on_click=_sign_in,
-                      width="stretch", disabled=not ready)
-        style.html('<div class="login-note">Demo login. No real sign-in happens yet.</div>')
+                   '<div class="login-step">Prototype sign-in</div>'
+                   '<div class="login-sub">First, choose how you work.</div>')
+        if st.session_state.get("login_notice"):
+            st.warning(st.session_state.login_notice)
+        if not employees.anyone_with(ADMIN):  # a database from before the three roles
+            st.warning("The sample data is from an older version, before the three roles. Brokers can still sign in. "
+                       "To add the sample Administrator, analysts and employee directory, stop the app, run "
+                       "`.venv/bin/python seed.py --reset` (it rebuilds the sample data and removes any changes you "
+                       "made), then start it again.")
+        chosen = st.session_state.get("login_role")
+        with st.container(key="login_roles"):
+            for role in ROLES:
+                st.button(role, key=f"login_role_{role.lower()}", icon=ROLE_NOTES[role][1], on_click=_choose, args=(role,),
+                          type="primary" if role == chosen else "secondary", width="stretch")
+        if chosen:
+            _form(chosen)
+        style.html('<div class="login-note">Prototype sign-in, not real security. No password is asked for or stored, '
+                   'and Google and Microsoft are not contacted.</div>')

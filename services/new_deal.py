@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from services import deals, extraction, gemini, pipeline, qa
+from services import deals, extraction, gemini, permissions, pipeline, qa
 
 RENT_ROLL, T12, UNKNOWN = "Rent roll", "T-12", "Not recognised"
 T12_NOT_BUILT = "Saved, not read: reading T-12 files is not built yet."
@@ -73,6 +73,7 @@ def check_draft(reply, description):
     return draft
 
 
+@permissions.allowed(permissions.ANALYST)
 def draft_from_description(description, client=None, model=None):
     """Ask Gemini for a draft deal. Raises gemini.GeminiError if it cannot be reached. Saves nothing."""
     description = (description or "").strip()
@@ -89,6 +90,7 @@ def draft_from_description(description, client=None, model=None):
     return check_draft(reply, description)
 
 
+@permissions.allowed(permissions.ANALYST)
 def create_from_draft(name, property_type, location, notes, db_path=None):
     """Save a deal a person has checked. Any notes are saved as one typed note."""
     deal_id = deals.create_deal(name, property_type, location, status="New", db_path=db_path)
@@ -119,6 +121,7 @@ def _read_rent_roll(deal_id, path, document_id, client, db_path):
     return summary, f"Read: {summary['units_saved']} units, {flags} flag{'' if flags == 1 else 's'}."
 
 
+@permissions.allowed(permissions.ANALYST)
 def create_from_uploads(name, property_type, location, files, client=None, db_path=None, upload_dir=None,
                         progress=lambda message: None):
     """Create a deal from uploaded files: save every file, then read the first rent roll.

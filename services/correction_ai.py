@@ -10,7 +10,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import corrections, gemini, qa
+from services import corrections, gemini, permissions, qa
 
 PROMPT = """A broker is correcting values that were extracted from a rent roll. Turn what they wrote into changes.
 
@@ -97,6 +97,7 @@ def check(reply, units, text):
     return proposals, dropped
 
 
+@permissions.allowed(permissions.ANALYST)
 def understand(deal_id, text, flag=None, client=None, db_path=None, model=None, record_to=None, replay_from=None):
     """One Gemini request. Returns {"interpretation", "proposals", "dropped", "questions"}. Saves nothing.
 

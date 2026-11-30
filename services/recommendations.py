@@ -16,7 +16,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import drafting, gemini, metrics, qa
+from services import drafting, gemini, metrics, permissions, qa
 
 RULE, AI = "rule", "ai"
 CONCENTRATION_SHARE = 0.25     # one tenant at or above this share of SF is a concentration risk
@@ -203,6 +203,7 @@ def check_ai(reply, findings, facts, names):
     return kept, removed
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def generate_ai(deal_id, names, client=None, db_path=None, model=None, today=None):
     """One Gemini request. Saves the recommendations that pass the checks. Returns (saved, removed count).
 
@@ -236,6 +237,7 @@ def generate_ai(deal_id, names, client=None, db_path=None, model=None, today=Non
 
 # ---- What a person does with them ----
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_rule_status(deal_id, rec, status, db_path=None):
     """Record a person's decision on a rule recommendation, keyed by its rule so it sticks."""
     db.init_db(db_path)
@@ -253,6 +255,7 @@ def set_rule_status(deal_id, rec, status, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_ai_status(rec_id, status, db_path=None):
     conn = db.get_connection(db_path)
     try:

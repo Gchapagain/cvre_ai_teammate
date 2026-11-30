@@ -17,6 +17,7 @@ from streamlit.testing.v1 import AppTest
 import db
 import seed
 from services import om_assets, om_export, om_template
+from tests.signing_in import sign_in
 from tests.test_om_builder import png
 from tests.test_app import APP
 
@@ -40,7 +41,7 @@ class FreshAppCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.app = AppTest.from_file(APP, default_timeout=20).run()
-        self.app.button(key="sign_in_google").click().run()
+        sign_in(self.app)
 
     def run_ok(self):
         self.app.run()

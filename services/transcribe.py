@@ -8,7 +8,7 @@ from pathlib import Path
 
 from google.genai import types
 
-from services import gemini
+from services import gemini, permissions
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024  # Gemini takes about 20 MB per request in total; leave room
 MIN_AUDIO_BYTES = 2000              # less than this is a header with no sound in it
@@ -45,6 +45,7 @@ def check_audio(data):
         raise TranscriptionError(f"The recording is too large ({size:.0f} MB). The limit is {limit} MB, a few minutes of speech.")
 
 
+@permissions.allowed(permissions.ANALYST)
 def transcribe(data, mime_type="audio/wav", client=None, model=None):
     """Return the words in the recording. Uses one Gemini request.
 

@@ -10,7 +10,7 @@ import uuid
 from datetime import date
 
 import db
-from services import validation
+from services import permissions, validation
 
 MANUAL, AI_ASSISTED = "Manual", "AI-assisted"
 CONFIRM_REASONS = ["Special lease - verified", "Confirmed with property manager", "Source file is right", "Other"]
@@ -125,6 +125,7 @@ def describe(changes, unit_number):
     return "; ".join(f"Unit {unit_number} {c['label']}: {_show(c['old'])} -> {_show(c['new'])}" for c in changes)
 
 
+@permissions.allowed(permissions.ANALYST)
 def apply(deal_id, unit_id, changes, reason, user, source=MANUAL, db_path=None):
     """Save a person's changes to one unit, log every one, and re-check the deal.
 
@@ -165,6 +166,7 @@ def apply(deal_id, unit_id, changes, reason, user, source=MANUAL, db_path=None):
             "still": [m for k, m in after.items() if k in before], "new": [m for k, m in after.items() if k not in before]}
 
 
+@permissions.allowed(permissions.ANALYST)
 def undo(batch_id, user, db_path=None):
     """Put back the values a save changed, log the undo, and re-check the deal."""
     conn = db.get_connection(db_path)
@@ -194,6 +196,7 @@ def undo(batch_id, user, db_path=None):
     validation.validate_deal(deal_id, db_path, user)
 
 
+@permissions.allowed(permissions.ANALYST)
 def confirm_flag(flag_id, reason, note, user, db_path=None):
     """A person says the flagged value is right. Never changes the data; the flag stays visible."""
     if reason not in CONFIRM_REASONS:
@@ -258,6 +261,7 @@ def approval_summary(deal_id, db_path=None):
     }
 
 
+@permissions.allowed(permissions.ANALYST)
 def approve(deal_id, user, db_path=None):
     """A person approves the deal. Refused while any flag is open."""
     summary = approval_summary(deal_id, db_path)
@@ -278,6 +282,7 @@ def approve(deal_id, user, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.ANALYST)
 def reopen(deal_id, reason, user, db_path=None):
     """Reopen an approved deal for changes. The reason is logged; the earlier approval stays in the timeline."""
     reason = (reason or "").strip()

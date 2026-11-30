@@ -21,7 +21,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from services import om_design, om_engine, om_slots
+from services import om_design, om_engine, om_slots, permissions
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPORT_DIR = ROOT / "om_exports"
@@ -148,6 +148,7 @@ def _next_version(conn, deal_id):
     return (row[0] or 0) + 1
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def export(deal_id, facts, kind, user, want_pdf=True, db_path=None, out_dir=None):
     """Build the PowerPoint (and the PDF from it), log both, and return what was made.
 

@@ -91,10 +91,10 @@ h1, h2, h3, h4, .stat-value { font-family: 'Fraunces', Georgia, serif !important
 /* ---- Breadcrumb on a deal page: All deals > Deal name ---- */
 .st-key-breadcrumb { gap: var(--s1) !important; margin-bottom: var(--s1); }
 .st-key-breadcrumb [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
-.st-key-back_to_deals button { min-height: 0; padding: 0; border: none; background: none; box-shadow: none; }
-.st-key-back_to_deals button:hover { background: none; }
-.st-key-back_to_deals button p { color: var(--green-mid); font-weight: 600; }
-.st-key-back_to_deals button:hover p { text-decoration: underline; }
+.st-key-back_to_deals button, .st-key-back_to_home button { min-height: 0; padding: 0; border: none; background: none; box-shadow: none; }
+.st-key-back_to_deals button:hover, .st-key-back_to_home button:hover { background: none; }
+.st-key-back_to_deals button p, .st-key-back_to_home button p { color: var(--green-mid); font-weight: 600; }
+.st-key-back_to_deals button:hover p, .st-key-back_to_home button:hover p { text-decoration: underline; }
 .crumb { display: flex; align-items: center; gap: var(--s1); color: var(--ink-soft); font-size: 0.95rem; }
 .crumb .sep { color: #8b958f; }
 .crumb .here { color: var(--ink); font-weight: 500; }
@@ -184,15 +184,15 @@ h1, h2, h3, h4, .stat-value { font-family: 'Fraunces', Georgia, serif !important
 .stTabs [role="tab"]:focus-visible { outline: none; box-shadow: var(--focus); }
 .stTabs [role="tab"][aria-selected="true"] { color: var(--green); box-shadow: inset 0 -3px 0 var(--green); }
 .stTabs .react-aria-SelectionIndicator, .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
-.stTabs [role="tab"]:last-of-type { height: 44px; margin: 0 0 6px var(--s3); padding: 0 var(--s3);
+.stTabs [role="tab"]:nth-of-type(n+3):last-of-type { height: 44px; margin: 0 0 6px var(--s3); padding: 0 var(--s3);
   border-radius: var(--pill); background: var(--gold); color: var(--green-dark);
   box-shadow: 0 2px 8px rgba(201, 162, 39, 0.45); }
-.stTabs [role="tab"]:last-of-type p { font-weight: 700; }
-.stTabs [role="tab"]:last-of-type:hover { background: #d8b23a; color: var(--green-dark);
+.stTabs [role="tab"]:nth-of-type(n+3):last-of-type p { font-weight: 700; }
+.stTabs [role="tab"]:nth-of-type(n+3):last-of-type:hover { background: #d8b23a; color: var(--green-dark);
   box-shadow: 0 4px 14px rgba(201, 162, 39, 0.6); transform: translateY(-1px); }
-.stTabs [role="tab"]:last-of-type[aria-selected="true"] { background: var(--gold); color: var(--green-dark);
+.stTabs [role="tab"]:nth-of-type(n+3):last-of-type[aria-selected="true"] { background: var(--gold); color: var(--green-dark);
   box-shadow: inset 0 0 0 2px var(--green-dark), 0 4px 12px rgba(201, 162, 39, 0.6); }
-.stTabs [role="tab"]:last-of-type:focus-visible { box-shadow: var(--focus), 0 2px 8px rgba(201, 162, 39, 0.45); }
+.stTabs [role="tab"]:nth-of-type(n+3):last-of-type:focus-visible { box-shadow: var(--focus), 0 2px 8px rgba(201, 162, 39, 0.45); }
 .stTabs [role="tabpanel"] { padding-top: var(--s3); }
 
 /* ---- Deal header card ---- */
@@ -469,7 +469,7 @@ table.preview tr.derived td { background: var(--gold-tint); }
 [class*="st-key-feeditem_flag_"] { border-left-color: var(--red); background: #fffafa; }
 [class*="st-key-feeditem_waiting_"] { border-left-color: var(--amber); }
 [class*="st-key-feeditem_meeting_"] { border-left-color: var(--green-mid); }
-[class*="st-key-feeditem_email_"] { border-left-color: #8c99a6; }
+[class*="st-key-feeditem_email_"], [class*="st-key-feeditem_message_"] { border-left-color: #8c99a6; }
 [class*="st-key-feeditem_ai_"] { border-left-color: var(--gold); background: #fffdf6; }
 [class*="st-key-feeditem_"][class*="_read_"] { box-shadow: none; }
 [class*="st-key-feeditem_"][class*="_read_"] .feed-message { color: var(--ink-soft); font-weight: 400; }
@@ -480,7 +480,7 @@ table.preview tr.derived td { background: var(--gold-tint); }
 .feed-icon.flag { background: var(--red-tint); color: var(--red); }
 .feed-icon.waiting { background: var(--amber-tint); color: var(--amber-ink); }
 .feed-icon.meeting { background: var(--green-tint); color: var(--green); }
-.feed-icon.email { background: #e9edf1; color: #44505c; }
+.feed-icon.email, .feed-icon.message { background: #e9edf1; color: #44505c; }
 .feed-type { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; color: var(--ink); }
 .feed-deal { font-weight: 600; color: var(--green-mid); }
 .feed-deal::before { content: "·"; margin-right: var(--s1); color: #9aa39e; }
@@ -836,8 +836,82 @@ section[role="dialog"]:has([class*="assistant_chatcard_"]) > button:hover { back
 section[role="dialog"]:has([class*="assistant_chatcard_"]) > button svg { fill: #ffffff; color: #ffffff; }
 section[role="dialog"]:has([class*="assistant_chatcard_"]) > div { padding: 16px 20px 18px; }
 
+/* ---- Roles: menu links, the role switcher, the polite page ---- */
+.st-key-nav_memos button, .st-key-nav_employees button, .st-key-nav_add_employee button, .st-key-nav_access_log button {
+  min-height: var(--control-h); border: none; background: none; box-shadow: none; padding: 0 12px; }
+.st-key-nav_memos button p, .st-key-nav_employees button p, .st-key-nav_add_employee button p,
+.st-key-nav_access_log button p { color: #dfe7e2; font-weight: 500; white-space: nowrap; }
+.st-key-nav_memos button:hover, .st-key-nav_employees button:hover, .st-key-nav_add_employee button:hover,
+.st-key-nav_access_log button:hover { background: rgba(255, 255, 255, 0.12); }
+.st-key-nav_memos button:focus-visible, .st-key-nav_employees button:focus-visible,
+.st-key-nav_add_employee button:focus-visible, .st-key-nav_access_log button:focus-visible { box-shadow: var(--focus); }
+.st-key-role_switch { gap: 0 !important; flex-wrap: nowrap !important; background: rgba(255, 255, 255, 0.12);
+  border-radius: var(--pill); padding: 3px; }
+.viewing-as { color: #dfe7e2; font-size: 0.85rem; white-space: nowrap; padding: 0 8px 0 10px; }
+.st-key-role_switch button { min-height: 34px; border: none; border-radius: var(--pill); background: none; box-shadow: none; padding: 0 14px; }
+.st-key-role_switch button p { color: #ffffff; font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
+.st-key-role_switch button:hover { background: rgba(255, 255, 255, 0.14); }
+.st-key-role_switch button[kind="primary"], .st-key-role_switch button[data-testid="stBaseButton-primary"],
+.st-key-role_switch button[kind="primary"]:hover, .st-key-role_switch button[data-testid="stBaseButton-primary"]:hover {
+  background: var(--gold); padding: 0 14px; }
+.st-key-role_switch button[kind="primary"] p, .st-key-role_switch button[data-testid="stBaseButton-primary"] p { color: var(--green-dark); }
+.st-key-role_switch button:focus-visible { box-shadow: var(--focus); }
+/* With the switcher the bar is fuller: tighter gaps, and the person's name is in the icon's hover label. */
+.st-key-topbar:has(.st-key-role_switch) .st-key-topbar_user, .st-key-topbar:has(.st-key-role_switch) .st-key-topbar_nav {
+  gap: 12px !important; }
+.st-key-topbar:has(.st-key-role_switch) .st-key-nav_settings button p { position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); }
+.st-key-not_available { max-width: 680px; margin: var(--s4) auto 0; padding: var(--s4) !important; background: var(--surface);
+  border-top: 4px solid var(--gold); }
+.deal-progress { max-width: 560px; }
+.feed-group.messages { margin-top: var(--s4); }
+
+/* ---- Employee directory, add employee and access log (Administrator) ---- */
+.people-only { border-left: 4px solid var(--gold); background: var(--surface); border-radius: var(--radius-sm);
+  padding: 10px 14px; color: var(--ink-soft); font-size: 0.92rem; margin-bottom: var(--s1); }
+.emp-count { color: var(--ink-soft); font-size: 0.9rem; }
+.st-key-emp_table [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+.st-key-emp_table { gap: 0 !important; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.emp-grid { display: grid; grid-template-columns: 2.2fr 1.35fr 0.95fr 0.85fr 1.7fr 0.8fr; gap: 12px; align-items: center; }
+.emp-head { padding: 12px 120px 12px 16px; background: var(--green-tint); border-bottom: 1px solid var(--line);
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-soft); }
+[class*="st-key-emp_row_"] { box-sizing: border-box; min-height: 68px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: nowrap !important; gap: 16px !important; }
+[class*="st-key-emp_row_"] > div:first-child { flex: 1 1 auto !important; min-width: 0; }
+[class*="st-key-emp_row_"] > div:last-child { flex: none !important; width: 88px !important; }
+[class*="st-key-emp_manage_"] button { min-height: 36px; width: 88px; padding: 0 8px; }
+.emp-who b { display: block; overflow-wrap: anywhere; }
+.emp-who span { color: var(--ink-soft); font-size: 0.85rem; overflow-wrap: anywhere; }
+.emp-label { display: none; }
+.emp-cell { min-width: 0; font-size: 0.92rem; }
+.emp-value small { display: block; color: var(--ink-soft); font-size: 0.85rem; white-space: nowrap; }
+.emp-cell.mono .emp-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.emp-cell .pill { margin: 0; }
+.emp-role { display: inline-block; border-radius: var(--pill); padding: 2px 10px; margin: 1px 4px 1px 0; font-size: 0.8rem;
+  font-weight: 600; background: var(--green-tint); color: var(--green); }
+.emp-role.analyst { background: #f6efd6; color: #6d5610; }
+.emp-role.administrator { background: var(--green); color: #ffffff; }
+.manage-who span:last-child { display: block; color: var(--ink-soft); font-size: 0.92rem; overflow-wrap: anywhere; }
+.access-log { list-style: none; margin: 0 !important; padding: 0 !important; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; }
+.access-log li { margin: 0 !important; padding: 12px 16px !important; border-bottom: 1px solid var(--line); }
+.access-log li:last-child { border-bottom: none; }
+.log-line { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.log-line time { margin-left: auto; color: var(--ink-soft); font-size: 0.85rem; white-space: nowrap; }
+.log-by, .log-detail { color: var(--ink-soft); font-size: 0.92rem; }
+
+/* ---- Memos ---- */
+.memo-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
+.memo-title { font-family: 'Fraunces', Georgia, serif; font-size: 1.15rem; font-weight: 600; color: var(--green); overflow-wrap: anywhere; }
+.memo-day { color: var(--ink-soft); font-size: 0.88rem; white-space: nowrap; }
+.memo-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.memo-chips .chip { margin: 0; }
+[class*="st-key-memo_card_"], .st-key-memo_editor, .st-key-add_employee_card { background: var(--surface); }
+[class*="st-key-memo_text_"] { overflow-wrap: anywhere; }
+.st-key-memo_draft { background: #fdfaf0; border-left: 4px solid var(--gold); }
+
 /* ---- Phone-only and desktop-only pieces ---- */
 .st-key-nav_menu, .st-key-bottom_nav { display: none !important; }
+.menu-who .pill.simulated { margin: 0; }
 .menu-who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 
 /* ================= Tablets and phones (up to __TABLET__px) ================= */
@@ -851,14 +925,27 @@ section[role="dialog"]:has([class*="assistant_chatcard_"]) > div { padding: 16px
   .st-key-nav_settings button { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   .st-key-topbar_user, .st-key-topbar_nav { gap: 4px !important; }
   .st-key-topbar { padding-left: 12px; padding-right: 12px; }
-  .st-key-nav_home_link button, .st-key-nav_all_deals button, .st-key-nav_connections button { padding: 0 10px; }
+  .st-key-nav_home_link button, .st-key-nav_all_deals button, .st-key-nav_connections button, .st-key-nav_memos button,
+  .st-key-nav_employees button, .st-key-nav_add_employee button, .st-key-nav_access_log button { padding: 0 10px; }
+  .st-key-topbar:has(.st-key-role_switch) .st-key-topbar_user, .st-key-topbar:has(.st-key-role_switch) .st-key-topbar_nav {
+    gap: 2px !important; }
+  /* The label is read out by screen readers but takes no room: the gold button shows the current view. */
+  .st-key-role_switch [data-testid="stElementContainer"]:has(.viewing-as) { position: absolute !important; width: 1px !important;
+    height: 1px; min-width: 0 !important; overflow: hidden; clip: rect(0 0 0 0); }
+  .st-key-role_switch button { padding: 0 10px !important; }
+  /* Each employee becomes a card: the name on top, then label and value pairs. */
+  .emp-head { display: none; }
+  .emp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .emp-who { grid-column: 1 / -1; }
+  .emp-label { display: block; color: var(--ink-soft); font-size: 0.8rem; }
+  [class*="st-key-emp_row_"] { padding: 16px; align-items: flex-start !important; }
   .st-key-sign_out button { padding: 0 12px; }
   .st-key-topbar .pill.simulated { font-size: 0.68rem; padding: 2px 8px; }
   /* Tabs, the OM view switch and filter chips scroll sideways instead of wrapping or overflowing. */
   .stTabs [role="tablist"] { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; padding-right: 8px; }
   .stTabs [role="tablist"]::-webkit-scrollbar { display: none; }
   .stTabs [role="tab"] { padding: 0 14px; flex: none; }
-  .stTabs [role="tab"]:last-of-type { margin-left: 8px; }
+  .stTabs [role="tab"]:nth-of-type(n+3):last-of-type { margin-left: 8px; }
   .st-key-om_view [data-testid="stButtonGroup"] > div, .st-key-feed_filter [data-testid="stButtonGroup"] > div {
     flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .st-key-om_view button, .st-key-feed_filter button { flex: none; }
@@ -894,6 +981,7 @@ section[role="dialog"]:has([class*="assistant_chatcard_"]) > div { padding: 16px
   .block-container { padding: calc(var(--topbar-h) + 16px) 16px calc(var(--bottomnav-h) + 104px) !important; }
   /* Top bar: one row with the sparkle, the bell and the menu. Navigation moves to the bottom bar. */
   .st-key-topbar { padding: 0 8px 0 4px; flex-wrap: nowrap !important; }
+  .st-key-nav_memos, .st-key-nav_employees, .st-key-nav_add_employee, .st-key-nav_access_log,
   .st-key-nav_home_link, .st-key-nav_all_deals, .st-key-nav_connections, .st-key-nav_settings, .st-key-sign_out,
   .st-key-topbar_user .who { display: none !important; }
   .st-key-nav_menu { display: block !important; }
@@ -902,6 +990,22 @@ section[role="dialog"]:has([class*="assistant_chatcard_"]) > div { padding: 16px
   .st-key-nav_menu button [data-testid="stIconMaterial"] { color: #ffffff; font-size: 26px; }
   .st-key-nav_menu button:hover { background: rgba(255, 255, 255, 0.12); }
   .st-key-nav_bell button { min-height: 44px; padding: 0 8px; }
+  .st-key-page_head:has(.st-key-emp_add) { flex-wrap: wrap !important; }
+  .st-key-page_head:has(.st-key-emp_add) > div { width: 100% !important; flex: 1 1 100% !important; }
+  .st-key-role_switch { padding: 0; }
+  .st-key-topbar:has(.st-key-role_switch) .pill.simulated { display: none; }  /* it is in the menu instead */
+  button[aria-label="Clear value"] { min-height: 44px; min-width: 36px; }
+  .block-container .st-key-role_switch .stButton, .block-container .st-key-role_switch > div,
+  .block-container .st-key-role_switch button { width: auto !important; flex: none !important; }
+  .st-key-role_switch button { min-height: 44px; padding: 0 9px !important; }
+  .st-key-role_switch button p { font-size: 0.82rem !important; }
+  [class*="st-key-emp_row_"] { flex-wrap: wrap !important; gap: 12px !important; }
+  [class*="st-key-emp_row_"] > div:first-child, [class*="st-key-emp_row_"] > div:last-child { width: 100% !important; flex: 1 1 100% !important; }
+  [class*="st-key-emp_manage_"] button { width: 100%; min-height: 44px; }
+  .emp-cell, .emp-count, .people-only, .log-detail { font-size: 1rem; }
+  .log-line time { margin-left: 0; flex-basis: 100%; }
+  .login-role-note { font-size: 1rem !important; }
+  .st-key-login_samples button { min-height: 44px !important; }
   /* The gold "+" stays in the phone top bar too: a compact 44px circle, so the bell keeps its whole count. */
   .st-key-nav_add, .st-key-nav_add .stButton { width: 44px !important; flex: none !important; }
   .st-key-nav_add button { width: 44px !important; min-width: 44px; height: 44px; min-height: 44px; padding: 0 !important;
@@ -995,11 +1099,11 @@ section[role="dialog"]:has([class*="assistant_chatcard_"]) > div { padding: 16px
     width: 100%; }
   /* ...except the small controls that belong on one line. */
   .st-key-add_property_head, .st-key-add_property_head button,
-  .st-key-back_to_deals, .st-key-back_to_deals button, .st-key-clear_filter, .st-key-clear_filter button,
+  .st-key-back_to_deals, .st-key-back_to_deals button, .st-key-back_to_home, .st-key-back_to_home button, .st-key-clear_filter, .st-key-clear_filter button,
   [class*="st-key-more_"], [class*="st-key-more_"] [data-testid="stPopover"], [class*="st-key-more_"] button,
-  .block-container [data-testid="stElementContainer"]:is(.st-key-back_to_deals, .st-key-clear_filter, .st-key-add_property_head,
+  .block-container [data-testid="stElementContainer"]:is(.st-key-back_to_deals, .st-key-back_to_home, .st-key-clear_filter, .st-key-add_property_head,
     [class*="st-key-more_"]) { width: auto !important; flex: none !important; }
-  .block-container [data-testid="stElementContainer"]:is(.st-key-back_to_deals, .st-key-clear_filter, [class*="st-key-more_"]),
+  .block-container [data-testid="stElementContainer"]:is(.st-key-back_to_deals, .st-key-back_to_home, .st-key-clear_filter, [class*="st-key-more_"]),
   .st-key-fab { width: auto !important; }
   .st-key-fab button { width: 56px !important; min-width: 56px; }
   .block-container .st-key-topbar [data-testid="stLayoutWrapper"], .block-container .st-key-topbar [data-testid="stPopover"],

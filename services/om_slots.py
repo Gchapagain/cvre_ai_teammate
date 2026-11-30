@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 
 import db
-from services import om_calc, om_template
+from services import om_calc, om_template, permissions
 
 STATUSES = ("empty", "auto-filled", "ai-draft", "broker-provided", "approved")
 
@@ -88,6 +88,7 @@ def log(conn, deal_id, action, detail=None, user=None):
     conn.execute("INSERT INTO om_events (deal_id, action, detail, user) VALUES (?, ?, ?, ?)", (deal_id, action, detail, user))
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_value(deal_id, slot_id, raw, user, status="broker-provided", source=None, db_path=None, template=None):
     """Save a value a person (or the AI, as ai-draft) gave for a slot. Returns the stored value."""
     if status not in ("broker-provided", "ai-draft"):
@@ -107,6 +108,7 @@ def set_value(deal_id, slot_id, raw, user, status="broker-provided", source=None
     return value
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def approve(deal_id, states, user, db_path=None):
     """Approve the current value of each given slot state (services/om_engine.SlotState). One person's click.
 
@@ -129,6 +131,7 @@ def approve(deal_id, states, user, db_path=None):
     return skipped
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def unapprove(deal_id, slot_id, user, db_path=None):
     """Take an approval back: a typed or AI value goes back to waiting; a calculated one simply loses its row."""
     conn = _connect(db_path)
@@ -149,6 +152,7 @@ def unapprove(deal_id, slot_id, user, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def clear(deal_id, slot_id, user, db_path=None):
     conn = _connect(db_path)
     try:
@@ -174,6 +178,7 @@ def validate_assumption(key, raw):
     return number
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_assumption(deal_id, key, raw, user, status="approved", source=None, db_path=None):
     """Save an assumption. A person's own entry is approved by their click; the AI may only add 'proposed'."""
     if status not in ("proposed", "approved"):
@@ -195,6 +200,7 @@ def set_assumption(deal_id, key, raw, user, status="approved", source=None, db_p
     return value
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def approve_assumption(deal_id, key, user, db_path=None):
     conn = _connect(db_path)
     try:
@@ -206,12 +212,14 @@ def approve_assumption(deal_id, key, user, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def save_profile(email, title, phone, db_path=None):
-    """The broker's title and phone for the OM contacts page."""
+    """The broker's title and phone for the OM contacts page. An analyst can set them for the broker they work for."""
+    permissions.check_owner_email(email)
     conn = _connect(db_path)
     try:
         with conn:
-            conn.execute("UPDATE users SET title = ?, phone = ? WHERE email = ?",
+            conn.execute("UPDATE employees SET title = ?, phone = ? WHERE email = ?",
                          ((title or "").strip() or None, (phone or "").strip() or None, email))
     finally:
         conn.close()

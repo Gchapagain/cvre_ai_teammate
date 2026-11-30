@@ -18,6 +18,7 @@ import db
 import seed
 from app.views import home
 from services import ai_limits, gemini, om_export, qa, transcribe
+from tests.signing_in import ANALYST_NAME, sign_in
 from tests.test_extraction import daily_quota_error, gemini_error
 
 # Drafts made by the tests, leaving out the sample draft seed.py gives the approved deal.
@@ -45,8 +46,8 @@ class AppTestCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.app = AppTest.from_file(APP, default_timeout=15).run()
 
-    def sign_in(self, provider="google"):
-        self.app.button(key=f"sign_in_{provider}").click().run()
+    def sign_in(self, provider="google", person="analyst"):
+        sign_in(self.app, person, provider)
 
     def go_all_deals(self):
         self.app.button(key="nav_all_deals").click().run()
@@ -67,32 +68,37 @@ class AppTestCase(unittest.TestCase):
 
 
 class TestLogin(AppTestCase):
-    def test_no_role_step_and_both_buttons_work_straight_away(self):
+    """The login page itself. Who can sign in and what they see is in tests/test_roles_app.py."""
+
+    def test_the_role_comes_first_then_the_form(self):
         self.assertFalse(self.app.exception)
-        self.assertEqual([b.key for b in self.app.button], ["sign_in_google", "sign_in_microsoft"])
-        self.assertFalse(self.app.button(key="sign_in_google").disabled)
-        self.assertFalse(self.app.button(key="sign_in_microsoft").disabled)
-        text = self.page_text()
-        for gone in ("Step 1", "Step 2", "Choose a role", "Analyst", "Administrator", "Agent"):
-            self.assertNotIn(gone, text)
-
-    def test_an_old_database_without_a_broker_says_to_re_seed(self):
-        conn = db.get_connection(self.db_path)
-        with conn:
-            conn.execute("DELETE FROM users")
-        conn.close()
-        self.app = AppTest.from_file(APP, default_timeout=15).run()
-        self.assertIn("seed.py --reset", self.app.warning[0].value)
-        self.assertTrue(self.app.button(key="sign_in_google").disabled)
-        seed.seed(self.db_path)  # put the shared test database back
-
-    def test_card_text(self):
-        text = self.page_text()
-        for expected in ("Welcome back", "Sign in to review your deals.", "Broker sign-in",
-                         "Demo login. No real sign-in happens yet."):
-            self.assertIn(expected, text)
+        self.assertEqual([b.label for b in self.app.button], ["Administrator", "Broker", "Analyst"])
+        self.assertEqual(len(self.app.text_input), 0)
+        for role in ("administrator", "broker"):
+            self.app.button(key=f"login_role_{role}").click().run()
+            self.assertEqual([t.key for t in self.app.text_input], ["login_email"])
+        self.app.button(key="login_role_analyst").click().run()
+        self.assertEqual([t.key for t in self.app.text_input], ["login_email", "login_broker_id"])
         self.assertEqual(self.app.button(key="sign_in_google").label, "Continue with Google")
         self.assertEqual(self.app.button(key="sign_in_microsoft").label, "Continue with Microsoft")
+
+    def test_a_database_from_before_roles_says_to_re_seed_and_brokers_can_still_sign_in(self):
+        conn = db.get_connection(self.db_path)
+        with conn:
+            conn.execute("UPDATE employees SET status = 'Disabled' WHERE is_admin = 1")
+        conn.close()
+        self.addCleanup(lambda: seed.seed(self.db_path))  # put the shared test database back
+        self.app = AppTest.from_file(APP, default_timeout=15).run()
+        self.assertIn("seed.py --reset", self.app.warning[0].value)
+        self.assertIn("before the three roles", self.app.warning[0].value)
+        self.sign_in(person="broker")
+        self.assertEqual(self.app.session_state["user"]["role"], "Broker")
+
+    def test_card_text_says_it_is_a_prototype(self):
+        text = self.page_text()
+        for expected in ("Welcome back", "Prototype sign-in", "First, choose how you work.", "not real security",
+                         "No password is asked for or stored"):
+            self.assertIn(expected, text)
 
     def test_left_panel_has_the_brand_tagline_and_three_points(self):
         text = self.page_text()
@@ -101,21 +107,22 @@ class TestLogin(AppTestCase):
                          "A person approves every result"):
             self.assertIn(expected, text)
 
-    def test_either_button_signs_in_as_the_demo_broker(self):
+    def test_either_button_signs_in(self):
         for provider in ("google", "microsoft"):
             with self.subTest(provider):
                 self.app = AppTest.from_file(APP, default_timeout=15).run()
                 self.sign_in(provider)
                 self.assertFalse(self.app.exception)
-                self.assertEqual(self.app.session_state["user"],
-                                 {"email": "demo.broker@example.com", "full_name": "Avery Sample", "role": "Broker"})
-                self.assertIn('<span class="role-badge">Broker</span>', self.page_text())
+                user = self.app.session_state["user"]
+                self.assertEqual((user["email"], user["full_name"], user["role"], user["owner_name"]),
+                                 ("riley.analyst@example.com", ANALYST_NAME, "Analyst", "Avery Sample"))
+                self.assertIn('<span class="role-badge">Analyst</span>', self.page_text())
 
     def test_sign_out_returns_to_the_login(self):
         self.sign_in()
         self.app.button(key="sign_out").click().run()
         self.assertNotIn("user", self.app.session_state)
-        self.assertIn("Broker sign-in", self.page_text())
+        self.assertIn("First, choose how you work.", self.page_text())
 
 
 class TestDashboard(AppTestCase):
@@ -235,7 +242,7 @@ class TestDashboard(AppTestCase):
 
     def test_stat_numbers_come_from_the_database(self):
         from app import queries
-        self.assertEqual(queries.dashboard_stats(), {"active_deals": 2, "needs_review": 1, "anomalies": 1})
+        self.assertEqual(queries.dashboard_stats(), {"active_deals": 3, "needs_review": 2, "anomalies": 1})
 
     def test_every_deal_has_a_card_with_its_status(self):
         text = self.page_text()
@@ -256,7 +263,7 @@ class TestDashboard(AppTestCase):
             "nav_connections": "Connections",
             "new_deal": "New deal",
             "nav_add": "New property",
-            "nav_settings": "Avery Sample",
+            "nav_settings": ANALYST_NAME,
             "sign_out": "Sign out",
             "menu_settings": "Settings",
             "menu_sign_out": "Sign out",
@@ -282,17 +289,16 @@ class TestDashboard(AppTestCase):
         from app import queries
         from app.views import dashboard
         kinds = {deal["name"].split()[0]: dashboard.card_kind(deal) for deal in queries.list_deals()}
-        self.assertEqual(kinds, {"Fallowmere": "flagged", "Quillhaven": "plain", "Brindlewick": "plain"})
+        self.assertEqual(kinds, {"Fallowmere": "flagged", "Larkmoor": "review", "Quillhaven": "plain", "Brindlewick": "plain"})
         self.assertEqual(dashboard.card_kind({"flag_count": 0, "status": "Needs Review"}), "review")
 
     def test_header_shows_the_name_once_with_a_role_badge(self):
         text = self.page_text()
-        self.assertEqual(self.app.button(key="nav_settings").label, "Avery Sample")
+        self.assertEqual(self.app.button(key="nav_settings").label, ANALYST_NAME)
         # Once in the top bar; once more inside the phone menu, which only phones show (app/style.py).
-        self.assertEqual(text.count("Avery Sample"), 1)
-        self.assertIn('<div class="menu-who"><b>Avery Sample</b><span class="role-badge">Broker</span></div>', text)
-        self.assertEqual(text.count("Broker"), 2)
-        self.assertIn('<div class="who"><span class="role-badge">Broker</span></div>', text)
+        self.assertEqual(text.count(ANALYST_NAME), 1)
+        self.assertIn('<div class="menu-who"><b>Riley Analyst (SAMPLE)</b><span class="role-badge">Analyst</span></div>', text)
+        self.assertIn('<div class="who"><span class="role-badge">Analyst</span></div>', text)
         self.assertEqual(self.app.button(key="nav_home").label, "CBRE AI Teammate")
 
     def test_the_user_name_opens_settings_with_the_profile(self):
@@ -833,7 +839,7 @@ class NewDealAppTestCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.app = AppTest.from_file(APP, default_timeout=20).run()
-        self.app.button(key="sign_in_google").click().run()
+        sign_in(self.app)
         self.app.button(key="nav_all_deals").click().run()  # sign-in lands on Home; these start from All deals
 
     def use_gemini(self, reply):
@@ -883,7 +889,7 @@ class TestNewDealUpload(NewDealAppTestCase):
         self.assertEqual(self.app.button_group(key="nd_mode").value, "Upload files")
         self.assertEqual(self.app.file_uploader(key="nd_files").allowed_type, [".xlsx", ".csv"])
         self.assertEqual(self.calls, [])
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
 
     def test_uploading_a_rent_roll_creates_the_deal_and_reads_it(self):
         from tests.test_extraction import read_source_units
@@ -927,7 +933,7 @@ class TestNewDealUpload(NewDealAppTestCase):
         self.app.file_uploader(key="nd_files").clear().run()
         self.app.button(key="nd_create_upload").click().run()
         self.assertIn("Add at least one file", self.messages()[0])
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
         self.assertEqual(self.calls, [])
 
 
@@ -960,7 +966,7 @@ class TestNewDealDescribe(NewDealAppTestCase):
         self.assertEqual(self.app.text_area(key="ndf_notes_1").value, "40,000 sf warehouse.\nThree tenants.")
         self.assertIn("The AI left out", self.app.warning[0].value)
         self.assertIn("$9", self.app.warning[0].value)
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
         self.assertEqual(self.rows(f"SELECT id FROM deal_notes"), [])
 
     def test_the_person_can_edit_the_draft_before_creating(self):
@@ -988,7 +994,7 @@ class TestNewDealDescribe(NewDealAppTestCase):
         self.assertEqual(self.app.text_input(key="ndf_location_1").value, "")
         [b for b in self.app.button if b.label == "Create deal"][0].click().run()
         self.assertIn("Give the deal a name.", self.messages())
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
 
     def test_quota_used_up_shows_a_friendly_message_and_an_empty_form(self):
         self.use_gemini(daily_quota_error())
@@ -996,7 +1002,7 @@ class TestNewDealDescribe(NewDealAppTestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertIn("daily quota is used up", self.app.warning[0].value)
         self.assertEqual(self.app.text_input(key="ndf_name_1").value, "")
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
 
     def test_empty_description_is_not_sent(self):
         self.use_gemini(AssertionError("must not be called"))
@@ -1558,7 +1564,7 @@ class TestVoice(NewDealAppTestCase):
                 self.calls.clear()
                 self.use_transcript(reply)
                 self.app = AppTest.from_file(APP, default_timeout=20).run()
-                self.app.button(key="sign_in_google").click().run()
+                sign_in(self.app)
                 self.app.button(key="nav_all_deals").click().run()
                 key = self.open_fallowmere()
                 self.upload_and_transcribe(key, filename, data)
@@ -1593,7 +1599,7 @@ class TestVoice(NewDealAppTestCase):
         self.assertFalse(self.app.exception)
         self.assertEqual(self.app.text_area(key="nd_description").value, "Oakmere Depot is a warehouse in Fort Worth")
         self.assertEqual(len(self.calls), 1)  # transcribed only; no draft was requested
-        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 3)
+        self.assertEqual(len(self.rows(f"SELECT id FROM deals")), 4)
 
 
 class TestNotes(NewDealAppTestCase):
@@ -1661,7 +1667,7 @@ class TestResolveFlags(NewDealAppTestCase):
         self.assertEqual(self.flag()["status"], "confirmed")
         self.assertEqual(self.rows(f"SELECT * FROM rent_roll_units"), before)
         page = self.page()
-        self.assertIn("Reviewed: confirmed by Avery Sample", page)
+        self.assertIn("Reviewed: confirmed by Riley Analyst (SAMPLE)", page)
         self.assertIn("Special lease - verified: Lab fit-out premium in the signed lease.", page)
         self.assertIn("Every flag is resolved", page)
         self.assertEqual(self.calls, [])
@@ -1685,7 +1691,7 @@ class TestResolveFlags(NewDealAppTestCase):
         self.assertFalse(self.app.exception)
         self.assertIn("Flag cleared: Unit 110 rent/SF is $20.33", self.app.success[0].value)
         self.assertEqual(self.flag()["status"], "corrected")
-        self.assertIn("Reviewed: corrected by Avery Sample", self.page())
+        self.assertIn("Reviewed: corrected by Riley Analyst (SAMPLE)", self.page())
         self.assertEqual(len(self.rows(f"SELECT id FROM edits")), 3)
         self.assertEqual(self.calls, [])
 
@@ -1870,9 +1876,9 @@ class TestApprovalPanel(NewDealAppTestCase):
         self.app.button(key="approve_confirm").click().run()
         self.assertFalse(self.app.exception)
         deal = self.rows(f"SELECT status, approved_by FROM deals WHERE id = {self.deals['fallowmere']}")[0]
-        self.assertEqual(deal, {"status": "Approved", "approved_by": "Avery Sample"})
+        self.assertEqual(deal, {"status": "Approved", "approved_by": "Riley Analyst (SAMPLE)"})
         page = self.page()
-        self.assertIn("Approved by Avery Sample on", page)
+        self.assertIn("Approved by Riley Analyst (SAMPLE) on", page)
         self.assertIn('<div class="event-title">Deal approved</div>', page)
         self.assertIn("review_download", [d.key for d in self.app.get("download_button")])
         self.assertFalse([d for d in self.app.get("download_button") if d.key == "review_download"][0].disabled)
@@ -1901,8 +1907,8 @@ class TestApprovalPanel(NewDealAppTestCase):
 
 class TestAppNeverChangesData(AppTestCase):
     def test_opening_the_fix_and_confirm_panels_changes_nothing(self):
+        self.sign_in()  # signing in itself is logged; looking around afterwards writes nothing
         before = hashlib.sha256(self.db_path.read_bytes()).hexdigest()
-        self.sign_in()
         self.open_deal("fallowmere")
         conn = db.get_connection(self.db_path)
         flag_id = conn.execute("SELECT id FROM flags WHERE unit_number = '110'").fetchone()["id"]
@@ -1915,8 +1921,8 @@ class TestAppNeverChangesData(AppTestCase):
         self.assertEqual(hashlib.sha256(self.db_path.read_bytes()).hexdigest(), before)
 
     def test_opening_and_closing_the_new_deal_dialog_changes_nothing(self):
+        self.sign_in()  # signing in itself is logged; looking around afterwards writes nothing
         before = hashlib.sha256(self.db_path.read_bytes()).hexdigest()
-        self.sign_in()
         self.go_all_deals()
         self.app.button(key="new_deal").click().run()
         self.app.button_group(key="nd_mode").set_value("Describe it to the AI").run()
@@ -1925,8 +1931,8 @@ class TestAppNeverChangesData(AppTestCase):
         self.assertEqual(hashlib.sha256(self.db_path.read_bytes()).hexdigest(), before)
 
     def test_a_full_visit_leaves_the_database_file_identical(self):
+        self.sign_in()  # signing in itself is logged; looking around afterwards writes nothing
         before = hashlib.sha256(self.db_path.read_bytes()).hexdigest()
-        self.sign_in()
         for name in self.deals:
             self.open_deal(name)
             self.app.button(key="back_to_deals").click().run()
@@ -1991,7 +1997,7 @@ class TestHome(HomeTestCase):
         self.assertFalse(self.app.exception)
         self.assertEqual(self.app.session_state["page"], "home")
         text = self.page_text()
-        self.assertRegex(text, r"Good (morning|afternoon|evening), Avery")
+        self.assertRegex(text, r"Good (morning|afternoon|evening), Riley")
         self.assertIn("3 things need you today.", text)  # the open flag and two meetings in the next 24 hours
         self.assertIn("Your projects", text)
 
@@ -2044,8 +2050,8 @@ class TestHome(HomeTestCase):
 
 class TestHomeNeverChangesData(AppTestCase):
     def test_opening_home_and_a_card_leaves_the_database_file_identical(self):
+        self.sign_in()  # signing in itself is logged; looking around afterwards writes nothing
         before = hashlib.sha256(self.db_path.read_bytes()).hexdigest()
-        self.sign_in()
         self.app.button(key=f"open_project_{self.deals['fallowmere']}").click().run()
         self.app.button(key="nav_home").click().run()
         self.assertFalse(self.app.exception)
@@ -2064,12 +2070,12 @@ class TestOldDatabaseIsMigratedOnStart(unittest.TestCase):
         conn.close()
         with mock.patch.object(db, "DB_PATH", path):
             app = AppTest.from_file(APP, default_timeout=15).run()
-            app.button(key="sign_in_google").click().run()
+            sign_in(app)
         self.assertFalse(app.exception)
         conn = db.get_connection(path)
         try:
             self.assertEqual(db.schema_version(conn), db.SCHEMA_VERSION)
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0], 3)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0], 4)
         finally:
             conn.close()
 
@@ -2125,7 +2131,7 @@ class TestHomeFeed(HomeTestCase):
         self.assertEqual((self.app.session_state["page"], self.app.session_state["deal_id"]), ("deal", self.deals["fallowmere"]))
         self.assertEqual(self.app.session_state["deal_tabs"], "Review")
         self.assertEqual(self.rows("SELECT item_key FROM notification_state WHERE read_at IS NOT NULL"),
-                         [{"item_key": f"flag:{flag_id}"}])
+                         [{"item_key": f"{self.app.session_state['user']['id']}|flag:{flag_id}"}])  # only this person's
 
     def test_mark_all_as_read_clears_the_dots_and_the_bell(self):
         self.assertNotEqual(self.app.button(key="nav_bell").label, "0")

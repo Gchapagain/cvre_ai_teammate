@@ -17,13 +17,13 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import gemini, om_calc, om_slots, qa
+from services import gemini, om_calc, om_slots, permissions, qa
 
 TEXT_SLOTS = {"offering": "offering.narrative", "upside": "highlights.upside",
               "location_building": "highlights.location_building", "rare": "highlights.rare",
               "location": "location.narrative"}
 NO_RESEARCH = ("No accepted research for {market} yet, so the AI did not write the location. Describe it yourself, "
-               "or run research on the Review tab and accept what is useful.")
+               "or have an analyst run research (Review tab) and accept what is useful.")
 
 DRAFT_PROMPT = """OFFERING MEMORANDUM TEXT. Write marketing text for a commercial real estate offering memorandum.
 
@@ -107,6 +107,7 @@ def _writable(state, slot_id):
     return slot_state is not None and (slot_state.status == "empty" or slot_state.status == "ai-draft")
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def draft_all_text(deal_id, facts, state, user, client=None, db_path=None, today=None, only=None):
     """One Gemini request. Returns {saved: [labels], dropped: [reasons], skipped: [labels], questions: [text]}.
 
@@ -189,6 +190,7 @@ class AssumptionReply(BaseModel):
     assumptions: list[AssumptionProposal]
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def propose_assumptions(deal_id, facts, user, client=None, db_path=None):
     """One Gemini request. Saves each valid proposal as 'proposed'. Returns {saved: [labels], dropped: [reasons]}."""
     approved = om_calc.approved_assumptions(facts)

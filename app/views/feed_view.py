@@ -10,12 +10,13 @@ from html import escape
 
 import streamlit as st
 
-from app import icons, nav, queries, style
+from app import access, icons, nav, queries, style
 from services import briefs, drafting, feed, gemini, notifications
 
 log = logging.getLogger(__name__)
 
-ICONS = {feed.FLAG: icons.FLAG, feed.WAITING_KIND: icons.HOURGLASS, feed.MEETING: icons.CALENDAR, feed.EMAIL: icons.MAIL}
+ICONS = {feed.FLAG: icons.FLAG, feed.WAITING_KIND: icons.HOURGLASS, feed.MEETING: icons.CALENDAR, feed.EMAIL: icons.MAIL,
+         feed.MESSAGE: icons.MAIL}
 REFRESH_SECONDS = 60
 
 
@@ -75,11 +76,15 @@ def _do(action, item, now):
     elif action == "open_review":
         nav.open_deal_at(item.deal_id, "Review")
     elif action == "open_deal":
-        nav.open_deal(item.deal_id)
+        nav.open_deal_at(item.deal_id, "OM") if access.is_broker() else nav.open_deal(item.deal_id)
     elif action == "open_doc":
         nav.open_document(item.deal_id, (item.extra or {}).get("document_id"))
     elif action == "open_om":
         nav.open_deal_at(item.deal_id, "OM")
+    elif action == "open_recommendations":
+        nav.open_deal_at(item.deal_id, "Recommendations")
+    elif action == "write_memo":
+        nav.open_memo(item.extra["meeting"]["id"], item.deal_id)
     elif action == "prep_brief":
         _prep_brief(item, now)
     elif action == "add_email":
@@ -126,7 +131,8 @@ def _card(item, now):
     accent = "ai" if item.ai else item.kind
     state = "read" if item.read else "unread"
     with st.container(key=f"feeditem_{accent}_{state}_{css_key(item)}"):
-        chips = (f'<span class="chip sample">Sample</span>' if item.sample else "") + (
+        chips = ('<span class="chip sample">Sample</span>' if item.sample else "") + (
+            '<span class="chip simulated">SIMULATED</span>' if item.extra.get("simulated") else "") + (
             f'<span class="ai-label small">{icons.SPARKLE} AI</span>' if item.ai else "")
         deal = f'<span class="feed-deal">{escape(feed.short_name(item.deal_name))}</span>' if item.deal_name else ""
         dot = '<span class="unread-dot" title="Unread"></span>' if not item.read else ""
@@ -227,11 +233,19 @@ def _waiting(items):
 @st.fragment(run_every=REFRESH_SECONDS)
 def render(now_fn):
     """The feed and the right rail. Re-run by themselves every 60 seconds, reading only the database."""
+    if not access.is_current():  # the account changed since the page was drawn: reload all of it
+        st.rerun(scope="app")
     now = now_fn()
-    rows = queries.feed_rows()
-    items = feed.build(rows, now)
+    rows, items = queries.feed_items(now)
     with st.container(key="home_columns"):  # on tablets and phones the rail stacks under the feed (app/style.py)
         main, rail = st.columns([2.1, 1], gap="large")
+    if access.is_broker():
+        with main:
+            _broker_feed(items, now)
+        with rail, st.container(key="home_rail"):
+            _agenda(rows, now)
+            st.button("Write a memo", key="home_write_memo", icon=":material/edit_note:", on_click=nav.open_memo, width="stretch")
+        return
     with main:
         _feed(items, now)
     with rail, st.container(key="home_rail"):
@@ -239,17 +253,59 @@ def render(now_fn):
         _waiting(items)
 
 
-def _feed(items, now):
+def _flash():
+    flash = st.session_state.pop("home_flash", None)
+    if flash:
+        st.success(flash)
+
+
+def _feed_head(title, items, now):
     with st.container(key="feed_head", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-        st.markdown('<div class="home-section">What needs you</div>', unsafe_allow_html=True, width="content")
+        st.markdown(f'<div class="home-section">{title}</div>', unsafe_allow_html=True, width="content")
         with st.container(key="feed_tools", horizontal=True, width="content", vertical_alignment="center"):
             if st.button("Mark all as read", key="mark_all_read", type="tertiary", disabled=not feed.unread(items)):
                 notifications.mark_read([item.key for item in items], now.replace(tzinfo=None))
                 _rerun()
             _add_meeting_form(now)
-    flash = st.session_state.pop("home_flash", None)
-    if flash:
-        st.success(flash)
+
+
+MESSAGE_KINDS = (feed.EMAIL, feed.MESSAGE)
+
+
+def _broker_feed(items, now):
+    """A broker's Home: what needs them now (flags first), then messages from email and their apps. No filters.
+
+    OMs to finish and later or past meetings are folded under "More notifications". A flag never is.
+    """
+    _feed_head("Notifications", items, now)
+    _flash()
+    news = [item for item in items if item.kind not in MESSAGE_KINDS]
+    now_items = sorted((i for i in news if i.group == feed.NOW_GROUP or i.kind == feed.FLAG), key=lambda i: i.kind != feed.FLAG)
+    more = [item for item in news if item not in now_items]
+    if not news:
+        _empty(False)
+    elif not now_items:
+        st.caption("Nothing needs you right now.")
+    for item in now_items:
+        _card(item, now)
+    if more:
+        with st.expander(f"More notifications ({len(more)})"):
+            for item in more:
+                _card(item, now)
+    messages = sorted((item for item in items if item.kind in MESSAGE_KINDS), key=lambda i: i.when, reverse=True)
+    style.html(f'<div class="feed-group messages">Messages <span>{len(messages)}</span></div>')
+    if not messages:
+        st.caption("No new messages.")
+    for item in messages:
+        _card(item, now)
+    with st.container(key="messages_note", horizontal=True, vertical_alignment="center"):
+        st.caption("Sample emails and SIMULATED app messages are made up for the demo: no real inbox or app is connected.")
+        st.button("Choose your apps", key="home_connections", type="tertiary", on_click=nav.open_connections)
+
+
+def _feed(items, now):
+    _feed_head("What needs you", items, now)
+    _flash()
     counts = feed.counts(items)
     st.session_state.setdefault("feed_filter", "All")  # set here, not as a default, so the rail can change it
     choice = st.pills("Show", list(feed.FILTERS), key="feed_filter", label_visibility="collapsed",

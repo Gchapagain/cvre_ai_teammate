@@ -23,7 +23,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import gemini, qa
+from services import gemini, permissions, qa
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TIERS_FILE = PROJECT_ROOT / "config" / "source_tiers.json"
@@ -233,6 +233,7 @@ def tavily_findings(property_type, submarket, search=None, client=None, model=No
     return check_reply(_summarise(found, property_type, submarket, client, model), found)
 
 
+@permissions.allowed(permissions.ANALYST)
 def run_research(deal_id, search=None, client=None, db_path=None, model=None):
     """Research the deal's market and replace its saved findings. Returns the new findings.
 
@@ -255,6 +256,7 @@ def run_research(deal_id, search=None, client=None, db_path=None, model=None):
     return findings
 
 
+@permissions.allowed(permissions.ANALYST)
 def set_status(finding_id, status, db_path=None):
     """A person accepts or dismisses a finding.
 

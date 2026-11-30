@@ -48,7 +48,7 @@ Services live in `/services`: extraction, validation, drafting, qa, research, pl
 - "OM xx%" badges on deal cards, Home project cards and the deal header; the feed shows "OM for <deal> is xx% complete - n items missing". The deal chat and the assistant can answer OM questions from the "OM checklist" source but never change it.
 
 ## Home feed
-Built live from the database every time it is shown (`services/feed.py`), so it is never stale. Only what a person did with an item is stored, in `notification_state` (item key such as `flag:12`, read_at, snoozed_until, dismissed_at). Item types and where they come from:
+Built live from the database every time it is shown (`services/feed.py`), so it is never stale. Only what a person did with an item is stored, per person, in `notification_state` (item key such as `3|flag:12`, employee ID first; read_at, snoozed_until, dismissed_at). Item types and where they come from:
 - **Flag** (red, "Needs you now"): every open flag, e.g. "Unit 110 rent/SF is 2.37x the average - Fallowmere Industrial Park" (the ratio comes from the flag's own value and limit). "Review flag" opens the deal's Review tab and scrolls to that flag's decision card. Flags can be marked read but never snoozed or dismissed: flag, never hide. A resolved flag leaves the feed by itself and stays in the deal's history.
 - **Waiting** (amber, "Waiting"): deals with status Needs Review; documents Received or Needs password; the newest draft narrative of a deal when it is "Generated, not sent" (gold AI accent); real research findings still new (one item per deal). AI-proposed corrections are not in the feed: they are never saved (they only exist on screen until a person clicks Apply).
 - **Meeting** (green): from `meetings`. "Today 3:00 PM - Client call - Fallowmere Industrial Park - in 2 hours". Within 24 hours: "Needs you now"; later this week: "Coming up"; ended in the last 2 days: "Earlier". Buttons: Open deal, and **Prep brief: 1 Gemini request, only on click**, from that deal's saved data only (numbers, open flags, anything waiting). Code checks every number in the brief against that data; the brief is labelled "AI-drafted" and lists any number it could not find as "Not verified". It is saved on the meeting (`brief` JSON, `brief_at`). Meetings can be added with the "Add meeting" form (source Manual).
@@ -88,18 +88,39 @@ Every source of market data is an adapter in `services/connections/`, behind one
 4. Add it to `all_adapters()` in `services/connections/__init__.py`.
 5. Add a simulated reply in `tests/connection_fakes.py` and tests in `tests/test_connections.py`. Never call the real service in tests.
 
-## Users and login
-- One user type: **Broker**. There are no other roles.
-- Google or Microsoft OAuth proves identity only. For the prototype, both sign-in buttons log in as the made-up demo broker (Avery Sample) and the UI says it is a demo login.
+## Roles, people and login
+Three roles. Prototype sign-in, not real security: no password is asked for or stored, and Google / Microsoft are not contacted.
+- **Administrator**: people and access only, never deal content (a line on each page says so). Pages: Employees (the CBRE Employee Directory: search, filters, Manage), Add employee, Access log. An Administrator has no other role and cannot change their own account.
+- **Analyst**: everything below (Home, All deals, every deal tab, Connections, Ask AI, the floating assistant), only for the deals of the one broker they work for. Signs in with that broker's **Broker ID** plus their own email.
+- **Broker**: Home, Memos, Connections, Settings, and per deal only the **OM** and **Recommendations** tabs (plus the header, progress and pencil). No All deals, Ask AI or assistant. The analyst's work shows as progress ("2 of 2 documents read · 0 of 1 flags resolved") and OM completion.
+- **Both**: one person can be Broker and Analyst (working for themselves or another broker). "Viewing as: Broker | Analyst" in the top bar switches menu, Home and deal tabs at once, for the session. A deal stays open only if it is the same broker's.
+- **Role checks** (`services/permissions.py`, `app/access.py`), never only hidden buttons:
+  - The signed-in person is read from the database on every check, so disabling, a role change or a reassignment works at once. A disabled person is signed out at their next page load; a reassigned analyst loses everything the session held about the old broker.
+  - Every service function that writes or uses the AI is marked `@permissions.allowed(roles)`. It also checks that the deal (or the draft, flag, document, meeting... named in the call, see `OWNER_OF`) belongs to the person's broker. **Mark every new one**, add its ID argument to `OWNER_OF` if it is new, and list it in `tests/test_employees.py`.
+  - Every read in `app/queries.py` is limited by `_mine()` or `@one_deal`. Another broker's deal is "could not be found".
+  - Pages are checked against `access.PAGES` and a broker's tabs against `BROKER_TABS`; anything else shows the polite "This is available to analysts" page. Parts that refresh on their own call `access.is_current()` first.
+  - Outside the app (seed, tools, tests, background threads) there is no signed-in person and nothing is limited.
+- **Links**: `?page=home|dashboard|connections|memos|settings|employees|add_employee|access_log` or `?deal=<id>&tab=review|documents|data|recommendations|om|ask-ai`. Kept through sign-in, then checked like any click.
+- **Accounts** (`services/employees.py`): the app makes Broker IDs (BRK-1001, ...) and never reuses one. A broker with analysts or deals cannot lose the Broker role. An analyst cannot sign in while their broker is disabled. Every change is in `access_log` (who, what, when); so are sign-ins, and refused ones only when the email is a real account.
+- **The OM contact** is always the deal's broker. An analyst's Settings page edits that broker's title, phone and logo.
+- Messages above a page go in the `notices` container in `streamlit_app.py`, which is always drawn, so a message never moves the page below it (otherwise the browser can keep a deal's old tabs on the next page).
+- Button callbacks read their fields from `st.session_state` at the click, not from `args` captured when the button was drawn.
+- Sample people: Morgan Admin (Administrator), Avery Sample (Broker, BRK-1001), Riley Analyst (works for Avery), Jules Dual (both, BRK-1002, with their own deal Larkmoor Office Court) and 25 more fictional employees.
+
+## Memos and a broker's apps
+- **Memos** (`services/memos.py`, `app/views/memos_page.py`): a daily memo, or a meeting memo linked to a meeting and optionally a deal. Bullets and bold (Markdown); images are never loaded. List, search, edit, delete (it asks first). Only the writer can see a memo. "Write memo" on a meeting card fills in the meeting.
+- **"Tidy my notes with AI"**: 1 Gemini request, only on click, sending only the notes. Code drops any line with a number that is not in the notes and says how many. The result is a draft: Accept puts it in the notes box, Discard drops it, nothing is saved until Save memo, and nothing is ever sent.
+- **A broker's apps** (`services/broker_apps.py`, `app/views/broker_apps_page.py`): LinkedIn, CoStar, LoopNet / Crexi, Zillow and Redfin. All simulated: connecting one (saved per broker) shows one made-up message on Home, labelled SIMULATED. The market research switches are app-wide, so they are on the analyst's Connections page only.
 
 ## Screens (Streamlit; desktop, tablet and phone)
-0. **Home** (`app/views/home.py`, `app/views/feed_view.py`): the first page after sign-in. Top to bottom:
+Sections 0 to 6 describe the analyst's view, which has everything; what a broker and an Administrator see is above.
+0. **Home** (`app/views/home.py`, `app/views/feed_view.py`): the first page for analysts and brokers. **A broker's Home is shorter**: project bars show OM completion plus the analyst's work; flags (first, never folded, opening Recommendations) and meetings in the next 24 hours; OMs to finish and other meetings under "More notifications"; then Messages (emails and app messages); Today on the right. No filters, and nothing from the analyst's queue (`feed.for_broker`). For an analyst, Top to bottom:
    - **Greeting and summary**: "Good evening, Avery" by the time of day in the person's browser timezone, and "N things need you today" = the feed's "Needs you now" group (open flags and meetings in the next 24 hours).
    - **Your projects** (with a small "+ New" beside the heading): one card per deal in a row that scrolls sideways (trackpad, swipe, or the ‹ › buttons, which grey out at the ends) and snaps to cards. Each card: picture, name, type · location, status pill, progress bar with "x%" and "x of 7 steps", and the next step ("Next: resolve 1 flag"). Clicking a card opens the deal. Progress is calculated in `services/progress.py` from saved rows only, over seven steps: documents received, fields extracted, validation run (counted once units are saved, because validation always runs right after extraction), flags resolved, draft narrative, research reviewed (real findings only), approved. Colour by share of steps done, thresholds in `config/progress.json`: red under 25%, orange 25-69%, yellow 70-99%, green only at 100%. A legend sits under the strip. Pictures: drawn SVG illustrations per type in `static/property/` (Industrial, Flex, Retail, and one for anything else), labelled "Illustration"; "Change photo" on the deal header saves a person's own PNG / JPEG / WebP (checked, up to 5 MB) to `uploads/` and `deals.photo_path`.
    - **What needs you** (centre column): the notification feed, see "Home feed" below.
    - **Right rail**: "Today" (every meeting today in time order, with its status, even if its feed card was dismissed) and "Waiting on you" (a count per kind; clicking one filters the feed). It stays in view while the feed scrolls. On a phone it stacks under the feed.
    - The top bar has a gold "+ New property" button (desktop and tablet) and a bell with the unread count (it goes to Home). Your name opens Settings (on a phone it shows as a person icon). The floating AI button stays on Home.
-1. **Login**: two columns. Left: dark green brand panel. Right: a card with "Welcome back", "Broker sign-in" and two active buttons (Continue with Google / Microsoft). Demo login only for now.
+1. **Login**: two columns. Left: dark green brand panel. Right: a card with "Welcome back" and "Prototype sign-in". Choose Administrator, Broker or Analyst first; then the email (an analyst also gives the Broker ID), Continue with Google / Microsoft, and links that fill in a sample person.
 2. **Deals dashboard**: stat cards (active deals, needs review, time saved, anomalies) and deal cards with status pills. The stat cards are filters: clicking one shows only the matching deals, with "Showing: ..." above the list and a small Clear button. Time saved opens a note explaining it is not measured yet. Deals needing attention (Needs Review or an anomaly) come first with a coloured left border. Clicking a card opens the deal.
 3. **Deal workspace**, opened by clicking a deal, with four tabs:
    - **Review**: a deal header card, then two columns. Left: anomaly banner, extracted fields ("12 of 12 units read"), draft pricing narrative with Flag for producer / Edit / Approve / Download, market research, Notes. Right: deal snapshot, key takeaways, where this came from. Snapshot and takeaways are calculated in `services/metrics.py` from saved rows, never by the AI. No occupancy, cap rate or accuracy figures are shown, because none can be calculated or has been measured; anything unavailable says "Not available", "Needs T-12" or "Not measured yet".
@@ -122,7 +143,7 @@ Every source of market data is an adapter in `services/connections/`, behind one
 
 **Responsive** (replaces the old "desktop first" rule). Breakpoints are set once in `app/style.py` (`PHONE_MAX = 640`, `TABLET_MAX = 1024`; the CSS uses them through placeholders): phone up to 640px, tablet 641-1024px, desktop above.
 - Everywhere: no sideways page scrolling at any width; tables scroll inside their card (first column pinned); nothing essential depends on hover (heading anchor links and tab arrows are hidden on touch screens, the AI button's hover label too).
-- Phones: tap targets at least 44px tall, body text at least 16px. Top bar shows the sparkle, the bell with its count and a ☰ menu (name, role, Settings, Sign out). A fixed bottom bar holds Home, Deals, a raised gold "+ New" in the centre, Connections and Settings (icon above label, the current page in gold): chosen over a menu because it is always in view and one tap, and it is a plain Streamlit button row pinned with CSS. The OM slide editor shows Previous / Next instead of the slide list. The floating AI button sits above the bottom bar. Dialogs (New deal, approval, AI chat) are full screen with a 44px close button and the chat box kept at the bottom; the top bar, bottom bar and AI button hide while one is open. Buttons are full width (rows of buttons stack), except the breadcrumb link, Clear filter and the ⋯ menus. Login: the brand panel is a short band above the card. Deal header: photo above the title. Stat cards two by two. Project cards 82% of the screen and snap.
+- Phones: tap targets at least 44px tall, body text at least 16px. Top bar shows the sparkle, the bell with its count and a ☰ menu (name, role, Settings, Sign out). A fixed bottom bar holds the role's pages: Home, Deals (Memos for a broker), a raised gold "+ New" in the centre, Connections and Settings, or the Administrator's three pages (icon above label, the current page in gold): chosen over a menu because it is always in view and one tap, and it is a plain Streamlit button row pinned with CSS. The OM slide editor shows Previous / Next instead of the slide list. The floating AI button sits above the bottom bar. Dialogs (New deal, approval, AI chat) are full screen with a 44px close button and the chat box kept at the bottom; the top bar, bottom bar and AI button hide while one is open. Buttons are full width (rows of buttons stack), except the breadcrumb link, Clear filter and the ⋯ menus. Login: the brand panel is a short band above the card. Deal header: photo above the title. Stat cards two by two. Project cards 82% of the screen and snap.
 - Tablets: the sparkle stands for the app name and the user name is a person icon; tabs, the OM view switch and the feed's filter chips scroll sideways (the selected tab is kept in view by a small script on the deal page); Home's rail stacks under the feed.
 - Photo uploads use the file uploader, which on phones offers the camera or the photo library; no separate camera widget. Recording needs https on phones (the hosted app has it); the voice panel says what to do if the microphone is blocked.
 - Check with `.venv/bin/python tools/screenshots.py mobile` (390x844), `tablet` (820x1180) and the default desktop run (1440x900): each fails on sideways scrolling, an error box, and on phones on any tap target under 44px or body text under 16px.
@@ -134,9 +155,10 @@ Schema version: `db.SCHEMA_VERSION`, stored in the database as `PRAGMA user_vers
 - 3: OM Builder tables (`om_slots`, `om_assets`, `om_questions`, `om_assumptions`, `om_exports`, `om_events`), `rent_roll_totals`, `users.title` / `users.phone`
 - 4: `deal_changes` (renaming a deal and editing its type and location, with Undo)
 - 5: `om_assets.original_path` (the untouched upload) and `om_assets.fit` ('whole' by default, 'fill' crops)
+- 6: roles: `employees`, `access_log`, `memos`, `broker_apps`, and `owner_id` (the broker) on `deals`, `meetings` and `emails`. Migrating copies each old user to `employees` as a broker and gives everything an owner; the sample Administrator and analysts come from `seed.py --reset` (the login page says so when there is no Administrator)
 
 Tables:
-- deals (photo_path: a person's own photo, NULL shows the illustration)
+- deals (owner_id: the broker it belongs to; photo_path: a person's own photo, NULL shows the illustration)
 - meetings (deal_id nullable, title, client_name, starts_at, ends_at, location, notes, source Manual / Sample / Google Calendar / Outlook Calendar, brief JSON, brief_at)
 - emails (deal_id nullable, sender, subject, preview, received_at, attachment_names JSON, status new / added / dismissed, source Sample / Gmail / Outlook)
 - notification_state (item_key, read_at, snoozed_until, dismissed_at)
@@ -152,7 +174,11 @@ Tables:
 - research_findings (deal_id, topic, summary, sources as JSON, skipped count, status new / accepted / dismissed, fetched_at, connection_id, simulated)
 - recommendations (deal_id, kind rule / ai, rule_key, title, priority, why, next_step, evidence JSON, status, created_at)
 - connections (id, enabled, last_used_at)
-- users (email, name, role: Broker is the only role)
+- employees (name, email, is_admin / is_broker / is_analyst, broker_id, works_for_broker_id, office, status Active / Disabled, title, phone, created_by, created_at)
+- access_log (actor, action, employee, detail, created_at; rows are only ever added)
+- memos (employee_id, kind Daily / Meeting, memo_date, title, body, deal_id, meeting_id)
+- broker_apps (employee_id, app_id, connected_at)
+- users (the old people table, kept but no longer used)
 - documents (deal_id, filename, doc_type, file_path, source, received_at, status, used_for). Status is one of Received (arrived, not read yet), Read, Reference only, Needs password. Size is read from the file on disk, not stored.
 - research_jobs
 - research_sources (url, published date, retrieved date, reliability tier)
@@ -164,7 +190,7 @@ Tables:
 - Secrets only in .env, never committed, never printed in logs. Keys used: GEMINI_API_KEY, TAVILY_API_KEY (web research; free tier is 1,000 searches a month).
 - The AI never creates or saves a deal on its own. It drafts; a person presses Create deal.
 - Voice: a person can record or upload audio (mp3, m4a, wav) in either chat and in the New deal box. It is sent to Gemini only when Transcribe is pressed. The audio is never saved; only the transcript the person has checked is used or stored (as a deal note, source "Recording"). The UI says: "Audio is sent to Gemini for transcription and is not saved."
-- The free Gemini tier allows 20 requests a day. Each of these uses one: reading a rent roll, a chat message, drafting a deal from a description, transcribing a recording, a meeting Prep brief.
+- The free Gemini tier allows 20 requests a day. Each of these uses one: reading a rent roll, a chat message, drafting a deal from a description, transcribing a recording, a meeting Prep brief, tidying a memo.
 - AI rate limits (`services/ai_limits.py`), checked in `gemini.generate_response` before every request made from the app: at most `AI_DAILY_LIMIT` requests in any 24 hours for the whole app (default 15), and `AI_SESSION_HOURLY_LIMIT` per browser session in any 60 minutes (default 6). No wait between requests: one click can need two (Run research). Set them in `.env` or Streamlit Secrets. Each request is a row in the `ai_usage` table (session id and time only, no content); a refused request is not counted and never reaches Gemini, and the screen shows the plain reason. The chat shows "AI requests left". Scripts and tests (no browser session) are not limited. The per-session limits can be dodged by opening a new tab; the daily limit is the real protection.
 - Web search queries use generic terms only (property type + submarket). Never send client names or deal figures out.
 - No scraping of any website, ever, and no unofficial scraping APIs. Simulated (demo) data is always labelled and never counts.
@@ -186,8 +212,8 @@ Tables:
 - Amber for warnings, red for flags
 - Fonts: Fraunces (headings), Public Sans (body)
 - Streamlit theme goes in `.streamlit/config.toml`. The design system lives in `app/style.py`: 8px spacing grid, 24px card padding, 12px radius, 40px buttons, 48px tabs. Use its tokens and classes instead of one-off styles.
-- A full-width dark green top bar sits across every signed-in page: sparkle and app name (goes to Home), then Home | All deals | Connections on the left (All deals clears any filter); user name (opens Settings), role badge and Sign out on the right. On a phone it shows the sparkle, the bell and a ☰ menu, and navigation moves to the bottom bar (see Responsive).
-- Deal pages show a breadcrumb: All deals > Deal name.
+- A full-width dark green top bar sits across every signed-in page: sparkle and app name (goes to Home), then the role's own menu on the left (Analyst: Home | All deals | Connections; Broker: Home | Memos | Connections; Administrator: Employees | Add employee | Access log); user name (opens Settings, except for an Administrator), role badge or the role switcher, and Sign out on the right. On a phone it shows the sparkle, the bell and a ☰ menu, and navigation moves to the bottom bar (see Responsive).
+- Deal pages show a breadcrumb: All deals > Deal name (Home > Deal name for a broker).
 - The Ask AI tab (a gold oval pill) and the assistant button use the gold accent with a sparkle icon so AI features are recognisable.
 
 ## How to work with me
@@ -200,9 +226,9 @@ Tables:
 ## Running the app
 - Load sample data (deletes and rebuilds the local database, so it needs the flag): `.venv/bin/python seed.py --reset`
 - Start the app: `.venv/bin/streamlit run streamlit_app.py`
-- Viewing only reads the database (read-only connection in `app/queries.py`). The only writes come from explicit actions through `services/deals.py`: creating a deal, saving an upload, saving a note, and from the OM autopilot in the background when a deal page is opened. The app never runs seed.py and never deletes data.
+- Viewing only reads the database (read-only connection in `app/queries.py`). The only writes come from explicit actions through the services (each one role-checked), from signing in (the access log), and from the OM autopilot in the background when a deal page is opened. The app never runs seed.py and never deletes data.
 - Uploaded files are stored in `uploads/<deal_id>/` (git-ignored). Sample data only: no real client files.
-- Login is a demo login for now (no real OAuth), and the UI says so.
+- Login is a prototype sign-in (no passwords, no real OAuth), and the UI says so.
 - "Time saved" shows "Not measured yet" until the accuracy report. No assumed numbers anywhere.
 
 ## Deploying (Streamlit Community Cloud)
@@ -213,6 +239,7 @@ Tables:
 ## Testing
 - Run one area: `.venv/bin/python -m pytest tests/test_connections.py`, `tests/test_recommendations.py`, `tests/test_research.py`, `tests/test_drafting.py`, `tests/test_metrics.py`. Every external service is simulated in tests (`tests/connection_fakes.py`, `tests/research_fakes.py`); tests use made-up keys and never the real `.env`.
 - After any UI change, look at the real app, not only the tests: `.venv/bin/python tools/screenshots.py` (add `webkit` for Safari's engine). It starts its own copy of the app, clicks through it, checks the layout, fails on any error box or traceback, and saves screenshots to `screenshots/` (git-ignored). It never sends a chat message, so Gemini is not called. It needs `requirements-dev.txt`.
+- Roles in the browser: `.venv/bin/python tools/role_screenshots.py` (add `phone` or `tablet`) walks through login, every Administrator page, a broker's Home, deal and memos, an analyst's Home, links and the role switch, and saves `screenshots/roles_*.png`. `tools/screenshots.py` signs in as the analyst. Screen tests sign in with `tests/signing_in.py` (the analyst by default).
 - Restart the app after code changes. `app/fresh.py` reloads all app code together if a file changes while the app is running, but a restart is the safe habit.
 - Offline (default, no API calls): `.venv/bin/python -m pytest`
 - Tests never open the real `cbre_ai_teammate.db`: `tests/conftest.py` points `CBRE_DB_PATH` at a throwaway file and every screen test sets it to its own seeded database (also patching `db.DB_PATH`). Screen tests switch LibreOffice off (`om_export.soffice_path`), so no slide previews are drawn in background threads; `tests/test_om_export.py` checks the real conversion.

@@ -326,7 +326,8 @@ class TestRail(FeedTestCase):
         from app import queries
         agenda = feed.todays_meetings(queries.feed_rows(), AT_2PM)
         self.assertEqual([(m["title"], feed.clock(m["start"]), m["status"]) for m in agenda],
-                         [("Coffee with a prospective client", "8:30 AM", "ended"), ("Client call", "3:00 PM", "in 1 hour")])
+                         [("Coffee with a prospective client", "8:30 AM", "ended"), ("Leasing catch-up", "11:00 AM", "ended"),
+                          ("Client call", "3:00 PM", "in 1 hour")])
         self.assertTrue(all(m["sample"] for m in agenda))
 
     def test_a_dismissed_meeting_card_stays_on_the_agenda(self):
@@ -337,6 +338,6 @@ class TestRail(FeedTestCase):
 
     def test_waiting_summary_counts_each_kind_and_skips_empty_ones(self):
         summary = feed.waiting_summary(self.items())
-        self.assertEqual(summary, [("Open flags", 1, "Flags"), ("Deals to review", 1, "Waiting"),
-                                   ("Documents not read yet", 1, "Waiting"), ("OMs to finish", 2, "Waiting"),
+        self.assertEqual(summary, [("Open flags", 1, "Flags"), ("Deals to review", 2, "Waiting"),
+                                   ("Documents not read yet", 1, "Waiting"), ("OMs to finish", 3, "Waiting"),
                                    ("New emails", 3, "Email")])

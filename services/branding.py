@@ -6,7 +6,7 @@ Saved under branding/ (git-ignored), one file per broker. No company logo is eve
 import hashlib
 from pathlib import Path
 
-from services import om_assets
+from services import om_assets, permissions
 
 ROOT = Path(__file__).resolve().parent.parent
 BRANDING_DIR = ROOT / "branding"
@@ -23,8 +23,10 @@ def logo_path(email, folder=None):
     return next((p for p in sorted(folder.glob(f"{_stem(email)}.*")) if p.suffix in (".png", ".jpg")), None)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def save_logo(email, name, data, folder=None):
     """Check, resize and save a PNG / JPEG / WebP logo up to 5 MB. Replaces any earlier logo."""
+    permissions.check_owner_email(email)
     if len(data) > MAX_BYTES:
         raise ValueError("The logo is larger than 5 MB.")
     clean, suffix = om_assets._clean_image(name, data)
@@ -36,7 +38,9 @@ def save_logo(email, name, data, folder=None):
     return path
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def remove_logo(email, folder=None):
+    permissions.check_owner_email(email)
     folder = Path(folder or BRANDING_DIR)
     for path in folder.glob(f"{_stem(email)}.*"):
         path.unlink()

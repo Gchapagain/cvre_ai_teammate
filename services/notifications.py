@@ -8,6 +8,7 @@ import json
 from datetime import datetime
 
 import db
+from services import permissions
 from services.feed import SNOOZE, stamp
 
 MEETING_SOURCES = ("Manual", "Sample", "Google Calendar", "Outlook Calendar")
@@ -19,20 +20,23 @@ def _connect(db_path):
 
 
 def _set_state(keys, column, value, db_path=None):
+    prefix = permissions.state_prefix()  # each person has their own read, snoozed and dismissed items
     conn = _connect(db_path)
     try:
         with conn:
-            for key in keys:
+            for key in (prefix + key for key in keys):
                 conn.execute(f"INSERT INTO notification_state (item_key, {column}) VALUES (?, ?) "
                              f"ON CONFLICT(item_key) DO UPDATE SET {column} = excluded.{column}", (key, value))
     finally:
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def mark_read(keys, now, db_path=None):
     _set_state(list(keys), "read_at", stamp(now), db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def snooze(key, now, db_path=None):
     """Hide an item for a day. Flags are never passed here: the screen does not offer it for them."""
     if key.startswith("flag:"):
@@ -40,12 +44,14 @@ def snooze(key, now, db_path=None):
     _set_state([key], "snoozed_until", stamp(now + SNOOZE), db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def dismiss(key, now, db_path=None):
     if key.startswith("flag:"):
         raise ValueError("Flags cannot be dismissed. Resolve the flag on the deal instead.")
     _set_state([key], "dismissed_at", stamp(now), db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def add_meeting(title, starts_at, ends_at=None, deal_id=None, client_name=None, location=None, notes=None,
                 source="Manual", db_path=None):
     """Save a meeting a person typed in. Times are datetimes in the person's local time. Returns its ID."""
@@ -60,15 +66,16 @@ def add_meeting(title, starts_at, ends_at=None, deal_id=None, client_name=None, 
     try:
         with conn:
             return conn.execute(
-                """INSERT INTO meetings (deal_id, title, client_name, starts_at, ends_at, location, notes, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO meetings (deal_id, title, client_name, starts_at, ends_at, location, notes, source, owner_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (deal_id, title, (client_name or "").strip() or None, stamp(starts_at),
                  stamp(ends_at) if ends_at else None, (location or "").strip() or None, (notes or "").strip() or None,
-                 source)).lastrowid
+                 source, permissions.owner_for_new(conn))).lastrowid
     finally:
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def save_brief(meeting_id, brief, now, db_path=None):
     """Keep a prep brief on its meeting. brief is a dict: {text, unverified}."""
     conn = _connect(db_path)
@@ -80,6 +87,7 @@ def save_brief(meeting_id, brief, now, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def add_email_to_deal(email_id, deal_id, db_path=None):
     """Add an email's attachments to a deal as documents (source Email, status Received) and mark it added.
 
@@ -107,6 +115,7 @@ def add_email_to_deal(email_id, deal_id, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def dismiss_email(email_id, db_path=None):
     conn = _connect(db_path)
     try:

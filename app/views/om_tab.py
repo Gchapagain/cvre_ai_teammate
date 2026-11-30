@@ -14,7 +14,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from app import nav, om_status, queries, style
+from app import access, nav, om_status, queries, style
 from app.views import om_slides_view, om_work
 from services import gemini, om_autopilot, om_calc, om_engine, om_export, om_interview, om_slots
 
@@ -469,6 +469,8 @@ def _slides(state, deal):
 @st.fragment(run_every=3)
 def _live_status(deal_id):
     """What the AI Teammate is doing, refreshed every few seconds; the whole page reloads when work finishes."""
+    if not access.is_current():  # the account changed since the page was drawn: reload all of it
+        st.rerun(scope="app")
     run = om_autopilot.status(deal_id)
     drawing = om_export.live_running(deal_id)
     token = (run.get("finished"), drawing)

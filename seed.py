@@ -16,7 +16,8 @@ from openpyxl import load_workbook
 
 import db
 import sample_om
-from services import rent_totals, validation
+from services import employees, rent_totals, validation
+from services.permissions import ADMIN, ANALYST, BROKER
 
 SAMPLE_DIR = Path(__file__).resolve().parent / "sample_data"
 RENT_ROLL_FILE = SAMPLE_DIR / "rent_roll.xlsx"
@@ -33,9 +34,26 @@ UNIT_FIELDS = [
 T12_TOTAL_LINES = {"Total Income", "Total Expenses", "Net Operating Income"}
 T12_SECTIONS = {"INCOME": "Income", "EXPENSES": "Expense"}
 
-DEMO_USERS = [
-    ("demo.broker@example.com", "Avery Sample", "Broker"),
+DEMO_BROKER = "Avery Sample"
+SEEDED_BY = "Sample data"
+# More fictional people, so the directory looks like a real one. Every name ends in (SAMPLE).
+MORE_BROKERS = [
+    ("Noor Castellan", "Dallas"), ("Emeric Vale", "Chicago"), ("Saoirse Lindqvist", "New York"),
+    ("Tobias Marchetti", "Atlanta"), ("Ines Okonjo", "Houston"), ("Calder Whitlock", "Denver"),
+    ("Priyanka Rosewell", "Phoenix"), ("Lucan Abernathy", "Austin"),
 ]
+# (name, office, position in MORE_BROKERS of the broker they work for)
+MORE_ANALYSTS = [
+    ("Wren Halvorsen", "Dallas", 0), ("Matteo Brightwater", "Dallas", 0), ("Yuki Tanaberg", "Chicago", 1),
+    ("Delphine Osei", "Chicago", 1), ("Rowan Petrakis", "New York", 2), ("Amara Fenwick", "New York", 2),
+    ("Silas Novakova", "Atlanta", 3), ("Linnea Duarte", "Houston", 4), ("Kofi Ashdown", "Houston", 4),
+    ("Beatrix Moreau", "Denver", 5), ("Idris Calloway", "Phoenix", 6), ("Juniper Salazar", "Austin", 7),
+    ("Hollis Varga", "Austin", 7),
+]
+# Both broker and analyst, working on their own deals.
+MORE_BOTH = [("Marisol Quade", "Fort Worth"), ("Anselm Byrne", "Denver")]
+MORE_ADMINS = [("Teagan Holloway", "New York"), ("Desmond Ikeda", "Dallas")]
+DISABLED = ("Hollis Varga", "Anselm Byrne")
 # Made-up title and phone for the OM contacts page (555-01xx numbers are reserved for fiction).
 DEMO_PROFILE = ("Senior Vice President (sample)", "(555) 010-0142")
 
@@ -80,19 +98,67 @@ def read_t12(path):
     return items
 
 
-def brindlewick_units():
+def made_up_units(rows):
     units = []
-    for unit, tenant, sf, rate, start, end in BRINDLEWICK_UNITS:
+    for unit, tenant, sf, rate, start, end in rows:
         monthly = round(sf * rate / 12, 2)
         annual = round(monthly * 12, 2)
         units.append(dict(zip(UNIT_FIELDS, [unit, tenant, sf, start, end, monthly, annual, round(annual / sf, 2), "NNN"])))
     return units
 
 
-def add_deal(conn, name, property_type, submarket, status):
+def brindlewick_units():
+    return made_up_units(BRINDLEWICK_UNITS)
+
+
+# Jules's own small rent roll (unit, tenant, SF, annual rent per SF, start, end).
+LARKMOOR_UNITS = [
+    ("100", "Fable & Finch Accounting", 2600, 21.00, "2023-07-01", "2028-06-30"),
+    ("200", "Copperlight Design Studio", 3400, 22.50, "2024-03-01", "2029-02-28"),
+    ("300", "Mossgate Language School", 2900, 20.75, "2022-10-01", "2027-09-30"),
+]
+
+
+def sample_email(name):
+    return name.lower().replace(" ", ".") + "@example.com"
+
+
+def add_employees(path):
+    """Everyone in the sample directory. Returns (Avery's employee ID, Jules's employee ID).
+
+    Avery comes first, so their Broker ID is BRK-1001. Each account is also a row in the access log.
+    """
+    def add(name, email, roles, office, **more):
+        return employees.add(name, email, roles, office, by=SEEDED_BY, db_path=path, **more)["id"]
+
+    def add_more(name, office, roles, **more):
+        return add(f"{name} (SAMPLE)", sample_email(name), roles, office, **more)
+
+    title, phone = DEMO_PROFILE
+    avery = add(DEMO_BROKER, "demo.broker@example.com", (BROKER,), "Fort Worth", title=title, phone=phone)
+    jules = add("Jules Dual (SAMPLE)", "jules.dual@example.com", (BROKER, ANALYST), "Dallas", own_analyst=True,
+                title="First Vice President (sample)", phone="(555) 010-0177")
+    add("Riley Analyst (SAMPLE)", "riley.analyst@example.com", (ANALYST,), "Fort Worth", works_for=avery)
+    add("Morgan Admin (SAMPLE)", "morgan.admin@example.com", (ADMIN,), "Dallas")
+    ids = {name: add_more(name, office, (BROKER,)) for name, office in MORE_BROKERS}
+    brokers = list(ids.values())
+    for name, office, boss in MORE_ANALYSTS:
+        ids[name] = add_more(name, office, (ANALYST,), works_for=brokers[boss])
+    for name, office in MORE_BOTH:
+        ids[name] = add_more(name, office, (BROKER, ANALYST), own_analyst=True)
+    for name, office in MORE_ADMINS:
+        add_more(name, office, (ADMIN,))
+    for name in DISABLED:
+        employees.set_status(ids[name], employees.DISABLED, by=SEEDED_BY, db_path=path)
+    return avery, jules
+
+
+def add_deal(conn, name, property_type, submarket, status, owner_id=None):
+    """Add a deal for a broker (the first one if none is given)."""
     return conn.execute(
-        "INSERT INTO deals (name, property_type, submarket, status) VALUES (?, ?, ?, ?)",
-        (name, property_type, submarket, status),
+        "INSERT INTO deals (name, property_type, submarket, status, owner_id) "
+        "VALUES (?, ?, ?, ?, COALESCE(?, (SELECT MIN(id) FROM employees WHERE is_broker = 1)))",
+        (name, property_type, submarket, status, owner_id),
     ).lastrowid
 
 
@@ -150,8 +216,8 @@ def _anchor(days, clock):
     return f"{day:%Y-%m-%d} {clock}:00"
 
 
-def add_sample_inbox(conn, deals):
-    """Made-up meetings and emails for the Home feed, all with source Sample (shown with a Sample chip).
+def add_sample_inbox(conn, deals, owner_id):
+    """Made-up meetings and emails for one broker's Home feed, all with source Sample (shown with a Sample chip).
 
     The people are made up and the deals are the fictional sample deals. No real inbox or calendar.
     """
@@ -192,19 +258,23 @@ def add_sample_inbox(conn, deals):
          "SAMPLE email, made up for the demo. The property is at 220 Fictional Commerce Drive, Eastwick Bend, OH. "
          "There are 2 buildings on 3.4 acres. They were built in 2001 and the roofs were replaced in 2018.",
          _anchor(-2, "10:20")))
+    for table in ("meetings", "emails"):
+        conn.execute(f"UPDATE {table} SET owner_id = ? WHERE owner_id IS NULL", (owner_id,))
 
 
 def seed(db_path=None):
-    """Delete the database at db_path and rebuild it from sample data. Returns the deal IDs."""
+    """Delete the database at db_path and rebuild it from sample data. Returns the IDs of Avery's deals.
+
+    Jules's one deal is found by its name; it is not in the returned IDs.
+    """
     path = Path(db_path or db.DB_PATH)
     path.unlink(missing_ok=True)
     db.init_db(path)
+    avery, jules = add_employees(path)
     conn = db.get_connection(path)
     try:
         with conn:
-            conn.executemany("INSERT INTO users (email, full_name, role, title, phone) VALUES (?, ?, ?, ?, ?)",
-                             [user + DEMO_PROFILE for user in DEMO_USERS])
-
+            # Every deal below is Avery's, except the last one.
             fallowmere = add_deal(conn, "Fallowmere Industrial Park (SAMPLE - fictional)",
                                   "Industrial", FALLOWMERE_MARKET, "Needs Review")
             doc = add_document(conn, fallowmere, RENT_ROLL_FILE.name, "Rent roll", "Read", "Rent roll", RENT_ROLL_FILE)
@@ -224,8 +294,14 @@ def seed(db_path=None):
             add_units(conn, brindlewick, doc, brindlewick_units())
             # The sample Approved deal records who approved it, like any approval would.
             conn.execute("UPDATE deals SET approved_by = ?, approved_at = CURRENT_TIMESTAMP WHERE id = ?",
-                         (DEMO_USERS[0][1], brindlewick))
+                         (DEMO_BROKER, brindlewick))
             add_finished_steps(conn, brindlewick)
+
+            # Jules's own deal, so it is easy to see that each broker has only their own.
+            larkmoor = add_deal(conn, "Larkmoor Office Court (SAMPLE - fictional)",
+                                "Office", "Tansy Hill (fictional)", "Needs Review", jules)
+            doc = add_document(conn, larkmoor, "larkmoor_rent_roll.xlsx", "Rent roll", "Read", "Rent roll")
+            add_units(conn, larkmoor, doc, made_up_units(LARKMOOR_UNITS))
     finally:
         conn.close()
 
@@ -233,10 +309,15 @@ def seed(db_path=None):
     conn = db.get_connection(path)
     try:
         with conn:
-            add_sample_inbox(conn, deal_ids)
+            add_sample_inbox(conn, deal_ids, avery)
+            # Jules has one meeting of their own, and Avery has one (simulated) app connected.
+            conn.execute("INSERT INTO meetings (deal_id, title, client_name, starts_at, ends_at, location, source, owner_id) "
+                         "VALUES (?, 'Leasing catch-up', 'Nell Harker', ?, ?, 'Phone', 'Sample', ?)",
+                         (larkmoor, _anchor(0, "11:00"), _anchor(0, "11:30"), jules))
+            conn.execute("INSERT INTO broker_apps (employee_id, app_id) VALUES (?, 'demo_linkedin')", (avery,))
     finally:
         conn.close()
-    for deal_id in deal_ids.values():
+    for deal_id in (*deal_ids.values(), larkmoor):
         validation.validate_deal(deal_id, path)
     sample_om.seed_om(path, deal_ids)
     return deal_ids
@@ -255,7 +336,7 @@ def main(argv=None, db_path=None):
         )
         return 1
     deal_ids = seed(path)
-    print(f"Rebuilt {path.name} at {datetime.now():%Y-%m-%d %H:%M} with {len(deal_ids)} sample deals.")
+    print(f"Rebuilt {path.name} at {datetime.now():%Y-%m-%d %H:%M} with {len(deal_ids) + 1} sample deals.")
     return 0
 
 

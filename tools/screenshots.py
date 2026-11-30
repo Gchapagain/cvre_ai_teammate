@@ -5,6 +5,9 @@ Run:  .venv/bin/python tools/screenshots.py            (uses the installed Googl
       .venv/bin/python tools/screenshots.py tablet     (tablet, 820 x 1180, saved as t_*.png)
       .venv/bin/python tools/screenshots.py webkit     (Safari's engine, if Playwright has it installed)
 
+It signs in as the sample analyst, who has every deal screen. The other roles are checked by
+tools/role_screenshots.py.
+
 It starts its own copy of the app on port 8765 with its own freshly seeded database and
 uploads folder (inside screenshots/), so a running app and your real data are left alone.
 It never sends anything to Gemini: no chat message, no rent roll, no recording. It fails
@@ -180,9 +183,29 @@ def add_simulated_recommendations():
     return kept, removed
 
 
+SAMPLE_PEOPLE = {"Administrator": ("morgan.admin@example.com", None), "Broker": ("demo.broker@example.com", None),
+                 "Analyst": ("riley.analyst@example.com", "BRK-1001"), "Dual": ("jules.dual@example.com", None)}
+
+
+def fill_in_sign_in(page, person="Analyst"):
+    """Choose the role and type the sample person's details. The analyst has every screen these checks use."""
+    email, broker_id = SAMPLE_PEOPLE[person]
+    role = "Broker" if person == "Dual" else person
+    page.locator(f".st-key-login_role_{role.lower()} button").click()
+    page.get_by_label("Your email").wait_for()
+    page.wait_for_timeout(1200)  # choosing another role empties the form first
+    page.get_by_label("Your email").fill(email)
+    page.get_by_label("Your email").press("Tab")
+    if broker_id:
+        page.get_by_label("Broker ID of the broker you work for").fill(broker_id)
+        page.get_by_label("Broker ID of the broker you work for").press("Tab")
+    page.wait_for_timeout(900)
+
+
 def sign_in_again(page):
     """Sign in (which lands on Home) and go on to All deals, where the later steps start."""
     page.get_by_text("Welcome back").wait_for()
+    fill_in_sign_in(page)
     page.get_by_role("button", name="Continue with Google").click()
     page.get_by_text("Your projects").wait_for()
     page.locator(".st-key-nav_all_deals button").click()
@@ -223,7 +246,7 @@ def check_home(page, suffix, width):
     print("Home")
     no_error_box(page, "on Home")
     heading = page.locator(".home-greeting").inner_text()
-    check("greets Avery by time of day", re.fullmatch(r"Good (morning|afternoon|evening), Avery", heading) is not None, heading)
+    check("greets Riley by time of day", re.fullmatch(r"Good (morning|afternoon|evening), Riley", heading) is not None, heading)
     summary = page.locator(".home-summary").inner_text()
     needs_now = page.locator('[class*="st-key-feeditem_"]').count() and int(page.evaluate(
         "(() => { const g = [...document.querySelectorAll('.feed-group')].find(e => e.textContent.startsWith('Needs you now'));"
@@ -432,8 +455,8 @@ def check_om(page, suffix):
     no_error_box(page, "after exporting")
     page.screenshot(path=str(OUT / f"o6_om_export{suffix}.png"))
 
-    page.get_by_role("button", name="Avery Sample").first.click()
-    page.get_by_text("Your profile").wait_for()
+    page.get_by_role("button", name="Riley Analyst").first.click()
+    page.get_by_text("OM contact profile").wait_for()
     no_error_box(page, "on Settings")
     check("Settings shows the profile title", page.locator(".st-key-settings_title input").input_value() == "Senior Vice President (sample)")
     page.screenshot(path=str(OUT / f"o7_settings{suffix}.png"))
@@ -493,6 +516,7 @@ def check_home_scrolling(page, suffix):
     page.get_by_text("Your projects").wait_for()
     page.reload()
     page.get_by_text("Welcome back").wait_for()
+    fill_in_sign_in(page)
     page.get_by_role("button", name="Continue with Google").click()
     page.get_by_text("Your projects").wait_for()
     page.wait_for_timeout(1200)
@@ -530,6 +554,9 @@ def run(page, suffix):
     page.wait_for_timeout(1200)
     print("Login page")
     no_error_box(page, "on the login page")
+    check("the three roles come first", [b.strip().split("\n")[-1] for b in
+          page.locator('[class*="st-key-login_role_"] button').all_inner_texts()] == ["Administrator", "Broker", "Analyst"])
+    fill_in_sign_in(page)
     left, card = box(page, ".login-left"), box(page, ".st-key-login_card")
     check("left half is a dark green panel", css(page, ".login-left", "backgroundColor") == "rgb(19, 39, 30)"
           and left["x"] == 0 and abs(left["width"] - width / 2) < 2 and abs(left["height"] - height) < 2, left)
@@ -542,11 +569,9 @@ def run(page, suffix):
           and page.get_by_role("button", name="Continue with Microsoft").is_enabled())
     check("sign-in buttons are full width", abs(google.bounding_box()["width"] - (card["width"] - 82)) < 6, google.bounding_box()["width"])
     card_text = page.locator(".st-key-login_card").inner_text()
-    check("card says Welcome back, Broker sign-in and the demo note", all(part in card_text for part in
-          ("Welcome back", "Sign in to review your deals.", "Demo login. No real sign-in happens yet."))
-          and "broker sign-in" in card_text.lower())
-    check("no role step", page.locator('[class*="st-key-rolecard_"]').count() == 0
-          and not any(word in card_text for word in ("Step 1", "Step 2", "Choose a role", "Analyst", "Administrator")))
+    check("card says it is a prototype sign-in", all(part in card_text for part in
+          ("Welcome back", "First, choose how you work.", "No password is asked for or stored"))
+          and "prototype sign-in" in card_text.lower())
     shot("0_login")
     google.click()
     page.get_by_text("Your projects").wait_for()
@@ -565,8 +590,8 @@ def run(page, suffix):
           css(page, ".st-key-topbar", "backgroundColor"))
     check("spans the full width at the very top", bar["x"] == 0 and bar["y"] == 0 and abs(bar["width"] - width) < 2, bar)
     sign_out, badge, name = box(page, ".st-key-sign_out button"), box(page, ".role-badge"), box(page, ".st-key-nav_settings button")
-    check("the role badge says BROKER", page.locator(".role-badge").inner_text().strip() == "BROKER"
-          and page.locator(".st-key-nav_settings button").first.inner_text().strip().endswith("Avery Sample"))
+    check("the role badge says ANALYST", page.locator(".role-badge").inner_text().strip() == "ANALYST"
+          and page.locator(".st-key-nav_settings button").first.inner_text().strip().endswith("Riley Analyst (SAMPLE)"))
     page.screenshot(path=str(OUT / f"1b_top_bar{suffix}.png"), clip={"x": 0, "y": 0, "width": width, "height": 90})
     check("sign out is inside the bar", sign_out["y"] > 0 and sign_out["y"] + sign_out["height"] < bar["height"], sign_out)
     check("space between name and badge", badge["x"] - (name["x"] + name["width"]) >= 8)
@@ -886,7 +911,7 @@ def run(page, suffix):
     card.locator('[class*="st-key-confirm_"][class*="_go"] button').click()
     page.locator('[class*="st-key-flagcard_confirmed_"]').wait_for()
     page.wait_for_timeout(800)
-    check("a confirmed flag stays visible, marked reviewed in green", "Reviewed: confirmed by Avery Sample" in
+    check("a confirmed flag stays visible, marked reviewed in green", "Reviewed: confirmed by Riley Analyst (SAMPLE)" in
           page.locator('[class*="st-key-flagcard_confirmed_"]').inner_text())
     approve_button = page.locator(".st-key-approve_start button").last
     counts = re.search(r"Flags resolved: (\d+) of (\d+)", page.locator(".st-key-card_approval").inner_text()).groups()
@@ -904,7 +929,7 @@ def run(page, suffix):
     page.get_by_text("Deal approved. Values and flags are now locked.").wait_for()
     page.wait_for_timeout(1000)
     no_error_box(page, "after approving")
-    check("approved banner, locked edits and Reopen are shown", page.get_by_text("Approved by Avery Sample on").count() >= 1
+    check("approved banner, locked edits and Reopen are shown", page.get_by_text("Approved by Riley Analyst (SAMPLE) on").count() >= 1
           and page.locator('.st-key-card_timeline [class*="st-key-undo_"] button').first.is_disabled()
           and page.locator(".st-key-reopen_start button").count() == 1)
     check("the Download button stays available", page.locator(".st-key-review_download button").last.is_enabled())
@@ -1211,8 +1236,8 @@ def add_empty_deal():
     import sqlite3
     conn = sqlite3.connect(OUT / "tmp" / "screenshots.db")
     with conn:
-        conn.execute("INSERT INTO deals (name, property_type, submarket, status) VALUES "
-                     "('Larkspur Yard (SAMPLE - fictional)', 'Industrial', 'Nowhere Flats (fictional)', 'New')")
+        conn.execute("INSERT INTO deals (owner_id, name, property_type, submarket, status) VALUES "
+                     "(1, 'Larkspur Yard (SAMPLE - fictional)', 'Industrial', 'Nowhere Flats (fictional)', 'New')")
     conn.close()
 
 
@@ -1284,6 +1309,7 @@ def check_documents(page, prefix, size="desktop"):
     add_empty_deal()
     page.reload()  # a reload starts a new session, so sign in again
     page.get_by_text("Welcome back").wait_for()
+    fill_in_sign_in(page)
     page.get_by_role("button", name="Continue with Google").click()
     page.get_by_text("Your projects").wait_for()
     page.wait_for_timeout(1500)
@@ -1571,6 +1597,7 @@ def run_small(page, size):
     page.get_by_text("Welcome back").wait_for()
     page.wait_for_timeout(1200)
     page_ok("on the login page")
+    fill_in_sign_in(page)
     google = page.get_by_role("button", name="Continue with Google")
     if phone:
         card = box(page, ".st-key-login_card")

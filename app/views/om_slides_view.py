@@ -14,7 +14,7 @@ from pathlib import Path
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
-from app import om_status, queries, style
+from app import access, om_status, queries, style
 from services import om_assets, om_design, om_drafting, om_export, om_slides, om_slots
 
 DOT = {"green": "🟢", "amber": "🟠", "red": "🔴"}
@@ -432,6 +432,8 @@ def _current(state):
 @st.fragment
 def _fields(deal, user, email):
     """The selected slide's items. A save here reloads only this part (see refresh)."""
+    if not access.is_current():  # the account changed since the page was drawn: reload all of it
+        st.rerun(scope="app")
     _tab()._show_flash()
     state = om_status.state(deal["id"], email)
     rows, index = _current(state)
@@ -451,6 +453,8 @@ def _preview_body(deal, email):
 @st.fragment(run_every=2)
 def _preview_live(deal, email):
     """The live slide, redrawn in the background after each change and picked up here every 2 seconds."""
+    if not access.is_current():  # the account changed since the page was drawn: reload all of it
+        st.rerun(scope="app")
     _preview_body(deal, email)
 
 

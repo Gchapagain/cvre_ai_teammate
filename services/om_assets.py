@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import gemini, om_slots, om_template
+from services import gemini, om_slots, om_template, permissions
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSET_DIR = ROOT / "om_assets"
@@ -78,6 +78,7 @@ def _clean_image(name, data):
     return out.getvalue(), suffix
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def add_photos(deal_id, files, user, kind=None, slot_id=None, db_path=None, asset_dir=None):
     """Save uploaded photos [(name, bytes)]. Returns (saved ids, problems). A bad file never stops the others."""
     if kind is not None and kind not in KIND_NAMES:
@@ -127,12 +128,14 @@ def assets(deal_id, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_kind(deal_id, asset_id, kind, user, db_path=None):
     if kind not in KIND_NAMES:
         raise ValueError("Unknown photo kind.")
     _update(deal_id, asset_id, "kind = ?", (kind,), "photo_kind", user, db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def place(deal_id, asset_id, slot_id, user, db_path=None, template=None):
     """Put a photo on a photo slot (or take it off with slot_id=None). The slot must accept its kind."""
     if slot_id is not None:
@@ -156,6 +159,7 @@ def place(deal_id, asset_id, slot_id, user, db_path=None, template=None):
         _update(deal_id, asset_id, "slot_id = NULL, position = 0", (), "photo_unplaced", user, db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def remove(deal_id, asset_id, user, db_path=None):
     """Take a photo out of the OM. The file stays on disk (git-ignored); the row goes."""
     conn = _connect(db_path)
@@ -198,6 +202,7 @@ def _make_room(deal_id, slot, replace_id, db_path):
     return len(rows)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def add_to_slot(deal_id, slot_id, name, data, user, replace_id=None, db_path=None, asset_dir=None, template=None):
     """Save one photo (uploaded or taken with the camera) onto a photo slot. Returns the new photo's ID.
 
@@ -215,6 +220,7 @@ def add_to_slot(deal_id, slot_id, name, data, user, replace_id=None, db_path=Non
     return saved[0]
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def use_on_slot(deal_id, slot_id, asset_id, user, replace_id=None, db_path=None, template=None):
     """Put a photo the deal already has onto a slot (the "Choose from this deal's photos" list)."""
     slot = _photo_slot(slot_id, template)
@@ -228,11 +234,13 @@ def use_on_slot(deal_id, slot_id, asset_id, user, replace_id=None, db_path=None,
     _update(deal_id, asset_id, "kind = ?, slot_id = ?, position = ?", (kind, slot.id, position), "photo_placed", user, db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def take_off_slot(deal_id, asset_id, user, db_path=None):
     """"Remove" on a slide: the photo leaves the slide but stays in the deal's photos."""
     _update(deal_id, asset_id, "slot_id = NULL, position = 0", (), "photo_unplaced", user, db_path)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_fit(deal_id, asset_id, fit, user, db_path=None):
     """"Show whole photo" (default) or "Fill the frame (crops)": the broker's choice for one photo."""
     if fit not in FITS:
@@ -285,6 +293,7 @@ def image_size(path_or_file):
         return ImageOps.exif_transpose(image).size
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def auto_place(deal_id, user, db_path=None, template=None):
     """Fill empty photo slots, required ones first, with unplaced photos of a kind the slot accepts.
 
@@ -322,6 +331,7 @@ def plan_placement(deal_id, proposals, db_path=None, template=None):
     return list(plan.values())
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def apply_plan(deal_id, plan, user, db_path=None, template=None):
     """A person checked the proposed places and clicked Place them. Returns how many photos were placed."""
     placed = 0
@@ -383,6 +393,7 @@ def _thumbnail(path):
     return out.getvalue()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def sort_photos(deal_id, client=None, db_path=None):
     """Propose a kind for each photo that has none. One Gemini request per batch of BATCH photos.
 
@@ -408,6 +419,7 @@ def sort_photos(deal_id, client=None, db_path=None):
     return proposals, requests
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def apply_kinds(deal_id, proposals, user, db_path=None):
     """A person clicked Apply on the sort proposals."""
     for proposal in proposals:

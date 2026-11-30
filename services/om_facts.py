@@ -16,18 +16,11 @@ def _all(conn, sql, params):
         return []
 
 
-def profile(conn, email=None):
-    """The broker's profile for the contacts page: the given broker, or the first broker."""
-    columns = "email, full_name, role, title, phone"
-    try:
-        if email:
-            row = conn.execute(f"SELECT {columns} FROM users WHERE email = ?", (email,)).fetchone()
-            if row:
-                return dict(row)
-        row = conn.execute(f"SELECT {columns} FROM users WHERE role = 'Broker' ORDER BY id").fetchone()
-    except sqlite3.OperationalError:
-        row = conn.execute("SELECT email, full_name, role FROM users WHERE role = 'Broker' ORDER BY id").fetchone()
-    return dict(row) if row else None
+def profile(conn, email=None, owner_id=None):
+    """The broker for the contacts page: the given owner, then the given email, or the first broker."""
+    rows = _all(conn, "SELECT id, email, name AS full_name, 'Broker' AS role, title, phone FROM employees "
+                      "WHERE is_broker = 1 ORDER BY id = ? DESC, email = ? DESC, id LIMIT 1", (owner_id, email))
+    return {key: value for key, value in rows[0].items() if key != "id"} if rows else None
 
 
 def load(conn, deal_id, email=None):
@@ -42,8 +35,9 @@ def load(conn, deal_id, email=None):
         row["source"] = json.loads(row["source"] or "{}")
         assumptions[row["key"]] = row
     price = rows.get("financial.sale_price", {}).get("value")
-    who = profile(conn, email)
     deal = _all(conn, "SELECT * FROM deals WHERE id = ?", (deal_id,))
+    # The contact is always the broker the deal belongs to, even while an analyst is working on it.
+    who = profile(conn, email, deal[0].get("owner_id") if deal else None)
     return {
         "deal": deal[0] if deal else {},
         "units": _all(conn, "SELECT * FROM rent_roll_units WHERE deal_id = ? ORDER BY id", (deal_id,)),

@@ -11,7 +11,7 @@ from datetime import datetime
 from google.genai import types
 
 import db
-from services import drafting, gemini, notifications, qa
+from services import drafting, gemini, notifications, permissions, qa
 
 PROMPT = """MEETING PREP BRIEF. Write a short prep brief for a commercial real estate broker before a meeting.
 
@@ -65,6 +65,7 @@ def context(meeting_id, db_path=None):
     return prompt, f"{facts}\n{waiting}"
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def generate_brief(meeting_id, client=None, db_path=None, now=None):
     """Write, check and save a prep brief. Uses one Gemini request. Returns {text, unverified}."""
     prompt, checked_against = context(meeting_id, db_path)

@@ -16,9 +16,9 @@ import db
 
 NOW_GROUP, WAITING, TODAY, COMING_UP, EARLIER = "Needs you now", "Waiting", "Today", "Coming up", "Earlier"
 GROUPS = (NOW_GROUP, WAITING, TODAY, COMING_UP, EARLIER)
-FLAG, WAITING_KIND, MEETING, EMAIL = "flag", "waiting", "meeting", "email"
+FLAG, WAITING_KIND, MEETING, EMAIL, MESSAGE = "flag", "waiting", "meeting", "email", "message"
 FILTERS = {"All": None, "Flags": FLAG, "Waiting": WAITING_KIND, "Meetings": MEETING, "Email": EMAIL}
-LABELS = {FLAG: "Flag", WAITING_KIND: "Waiting", MEETING: "Meeting", EMAIL: "Email"}
+LABELS = {FLAG: "Flag", WAITING_KIND: "Waiting", MEETING: "Meeting", EMAIL: "Email", MESSAGE: "Message"}
 SNOOZE = timedelta(days=1)
 MEETINGS_AHEAD = timedelta(days=7)    # meetings further away than this are not shown yet
 MEETINGS_BEHIND = timedelta(days=2)   # ended meetings stay under Earlier this long
@@ -242,7 +242,33 @@ def _om_items(rows, now, today):
             for om in rows.get("om", []) if om["percent"] < 100]
 
 
-SOURCES = (_flag_items, _waiting_items, _om_items, _meeting_items, _email_items)
+def _message_items(rows, now, today):
+    """Simulated messages from the apps a broker connected (services/broker_apps.py), from when they connected."""
+    items = []
+    for message in rows.get("messages", []):
+        when = from_utc(message["received_at"], now)
+        items.append(Item(f"message:{message['app_id']}:{message['received_at']}", MESSAGE,
+                          TODAY if when.date() == today else EARLIER, f"{message['app']}: {message['text']}", when,
+                          extra={"simulated": True}))
+    return items
+
+
+SOURCES = (_flag_items, _waiting_items, _om_items, _meeting_items, _email_items, _message_items)
+
+
+def for_broker(items):
+    """The broker's shorter feed: flags, meetings, OMs to finish, emails and app messages.
+
+    Work done on analyst-only tabs (reading documents, reviewing research and drafts) is left out; it shows as
+    progress on the project instead. Flags always stay, and open the deal's Recommendations, which explains them.
+    """
+    kept = [item for item in items if item.kind != WAITING_KIND or item.key.startswith("om:")]
+    for item in kept:
+        if item.kind == FLAG:
+            item.actions = (("See recommendation", "open_recommendations"),)
+        elif item.kind == MEETING:
+            item.actions += (("Write memo", "write_memo"),)
+    return kept
 
 
 # ---- Putting it together ----

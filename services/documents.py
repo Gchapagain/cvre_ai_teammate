@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 
 import db
-from services import deals, extraction, gemini, new_deal, om_assets, pipeline
+from services import deals, extraction, gemini, new_deal, om_assets, permissions, pipeline
 
 TYPES = ("Rent roll", "T-12", "BOV", "OM", "Appraisal", "Photo", "Other")
 EXTENSIONS = (".xlsx", ".csv", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".webp")
@@ -106,6 +106,7 @@ def _update(document_id, db_path, **fields):
         conn.close()
 
 
+@permissions.allowed(permissions.ANALYST)
 def add_documents(deal_id, files, db_path=None, upload_dir=None):
     """Save uploaded files [(name, bytes)]. Returns [{"filename", "type", "status", "message"}]; a bad file never
     stops the others."""
@@ -138,12 +139,14 @@ def add_documents(deal_id, files, db_path=None, upload_dir=None):
     return results
 
 
+@permissions.allowed(permissions.ANALYST)
 def set_type(document_id, doc_type, db_path=None):
     if doc_type not in TYPES:
         raise DocumentError("Choose one of the listed types.")
     _update(document_id, db_path, doc_type=doc_type)
 
 
+@permissions.allowed(permissions.ANALYST)
 def mark_reference(document_id, db_path=None):
     _update(document_id, db_path, status="Reference only")
 
@@ -157,6 +160,7 @@ def _document(document_id, db_path):
         conn.close()
 
 
+@permissions.allowed(permissions.ANALYST)
 def unlock(document_id, password, db_path=None):
     """Unlock a password-protected PDF with the password a person typed. The password stays in memory only.
 
@@ -188,6 +192,7 @@ def unlock(document_id, password, db_path=None):
     return kind
 
 
+@permissions.allowed(permissions.ANALYST)
 def read_now(document_id, client=None, db_path=None):
     """Read a Received rent roll with the AI (1 request) and validate it. Returns process_deal's summary.
 

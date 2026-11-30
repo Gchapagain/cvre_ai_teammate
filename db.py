@@ -18,6 +18,47 @@ def project_path(path):
 DB_PATH = project_path(os.getenv("CBRE_DB_PATH") or "cbre_ai_teammate.db")
 
 SCHEMA = """
+-- Everyone who can sign in (schema 6). This is a prototype: no passwords are stored.
+-- broker_id ("BRK-1001") is made by the app, unique, and never reused: it stays on the row even if the Broker
+-- role is taken away. works_for_broker_id is the employee (a broker) an analyst works for; a person who is
+-- both can work for themselves. An Administrator has no other role, so they can never reach deal content.
+-- title and phone are shown on the OM's contacts page. Rows are never deleted: an account is disabled instead.
+CREATE TABLE IF NOT EXISTS employees (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL,
+    email               TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_admin            INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+    is_broker           INTEGER NOT NULL DEFAULT 0 CHECK (is_broker IN (0, 1)),
+    is_analyst          INTEGER NOT NULL DEFAULT 0 CHECK (is_analyst IN (0, 1)),
+    broker_id           TEXT UNIQUE,
+    works_for_broker_id INTEGER REFERENCES employees(id),
+    office              TEXT,
+    status              TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Disabled')),
+    title               TEXT,
+    phone               TEXT,
+    created_by          TEXT,
+    created_at          TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (is_admin + is_broker + is_analyst >= 1),
+    CHECK (is_admin = 0 OR is_broker + is_analyst = 0),
+    CHECK (is_broker = 0 OR broker_id IS NOT NULL),
+    CHECK (is_analyst = 1 OR works_for_broker_id IS NULL)
+);
+
+-- Who changed which account, what changed and when; also sign-ins. Rows are only ever added. Names are copied
+-- so a row still reads correctly later. Never holds deal content, or anything typed that matched no account.
+CREATE TABLE IF NOT EXISTS access_log (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id      INTEGER REFERENCES employees(id),
+    actor_name    TEXT NOT NULL,
+    action        TEXT NOT NULL,
+    employee_id   INTEGER REFERENCES employees(id),
+    employee_name TEXT,
+    detail        TEXT,
+    created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The people table from before roles (schema 1-5). Kept as it was and no longer used: its rows were copied
+-- to employees, and older columns such as documents.uploaded_by still point here.
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     email         TEXT NOT NULL UNIQUE,
@@ -41,7 +82,8 @@ CREATE TABLE IF NOT EXISTS deals (
     updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     approved_by   TEXT,  -- the person who approved the deal, or NULL
     approved_at   TEXT,
-    photo_path    TEXT   -- a person's own photo of the property; NULL shows the illustration for its type
+    photo_path    TEXT,  -- a person's own photo of the property; NULL shows the illustration for its type
+    owner_id      INTEGER REFERENCES employees(id)  -- the broker it belongs to: only they and their analysts see it
 );
 
 -- source: where the file came from (Upload or Email).
@@ -223,7 +265,8 @@ CREATE TABLE IF NOT EXISTS meetings (
                 CHECK (source IN ('Manual', 'Sample', 'Google Calendar', 'Outlook Calendar')),
     brief       TEXT,
     brief_at    TEXT,
-    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    owner_id    INTEGER REFERENCES employees(id)  -- the broker whose meeting it is
 );
 
 -- Emails shown on Home. No real inbox is connected yet: every row so far is source Sample.
@@ -238,11 +281,36 @@ CREATE TABLE IF NOT EXISTS emails (
     attachment_names TEXT NOT NULL DEFAULT '[]',
     status           TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'added', 'dismissed')),
     source           TEXT NOT NULL DEFAULT 'Sample' CHECK (source IN ('Sample', 'Gmail', 'Outlook')),
-    created_at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    owner_id         INTEGER REFERENCES employees(id)  -- the broker whose inbox it came to
+);
+
+-- A broker's own memos: a daily memo, or a meeting memo linked to a meeting (and, if wanted, a deal).
+-- Only the broker who wrote a memo can see, change or delete it.
+CREATE TABLE IF NOT EXISTS memos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    kind        TEXT NOT NULL CHECK (kind IN ('Daily', 'Meeting')),
+    memo_date   TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    deal_id     INTEGER REFERENCES deals(id) ON DELETE SET NULL,
+    meeting_id  INTEGER REFERENCES meetings(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The apps each broker connected for Home messages. All are simulated for now (services/broker_apps.py).
+CREATE TABLE IF NOT EXISTS broker_apps (
+    employee_id  INTEGER NOT NULL REFERENCES employees(id),
+    app_id       TEXT NOT NULL,
+    connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (employee_id, app_id)
 );
 
 -- What a person did with a Home feed item. The feed itself is built live from the tables above and
--- the deal tables, so it is never stale; only this per-item state is stored. item_key is e.g. 'flag:12'.
+-- the deal tables, so it is never stale; only this per-item state is stored. item_key is the person's
+-- employee ID and the item, e.g. '3|flag:12'. A key with no ID (from before roles) applies to everyone.
 CREATE TABLE IF NOT EXISTS notification_state (
     item_key      TEXT PRIMARY KEY,
     read_at       TEXT,
@@ -422,6 +490,9 @@ CREATE TABLE IF NOT EXISTS deal_changes (
     reverted_at TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_deals_owner           ON deals(owner_id);
+CREATE INDEX IF NOT EXISTS idx_memos_employee        ON memos(employee_id);
+CREATE INDEX IF NOT EXISTS idx_access_log_employee   ON access_log(employee_id);
 CREATE INDEX IF NOT EXISTS idx_deal_notes_deal       ON deal_notes(deal_id);
 CREATE INDEX IF NOT EXISTS idx_deal_changes_deal     ON deal_changes(deal_id);
 CREATE INDEX IF NOT EXISTS idx_meetings_start        ON meetings(starts_at);
@@ -449,7 +520,10 @@ CREATE INDEX IF NOT EXISTS idx_research_briefs_job   ON research_briefs(job_id);
 #      rent_roll_totals, and users.title / users.phone for the OM's contacts page
 #   4: deal_changes (renaming a deal and editing its type and location, with Undo)
 #   5: om_assets.original_path (the untouched upload) and om_assets.fit ('whole' by default, 'fill' crops)
-SCHEMA_VERSION = 5
+#   6: three roles: employees, access_log, memos and broker_apps tables, and owner_id (the broker) on deals,
+#      meetings and emails. Users are copied to employees as brokers, and everything is given an owner.
+SCHEMA_VERSION = 6
+FIRST_BROKER_NUMBER = 1001  # the first Broker ID is BRK-1001
 
 # Sample meetings and emails are stored on this day; Home moves them to the same place relative to today.
 SAMPLE_ANCHOR_DAY = "2000-01-03"
@@ -489,7 +563,10 @@ ADDED_COLUMNS = {
         ("status", "TEXT NOT NULL DEFAULT 'open'"),
         ("resolved_by", "TEXT"), ("resolved_at", "TEXT"), ("resolution_reason", "TEXT"), ("resolution_note", "TEXT"),
     ],
-    "deals": [("approved_by", "TEXT"), ("approved_at", "TEXT"), ("photo_path", "TEXT")],
+    "deals": [("approved_by", "TEXT"), ("approved_at", "TEXT"), ("photo_path", "TEXT"),
+              ("owner_id", "INTEGER REFERENCES employees(id)")],
+    "meetings": [("owner_id", "INTEGER REFERENCES employees(id)")],
+    "emails": [("owner_id", "INTEGER REFERENCES employees(id)")],
     "users": [("title", "TEXT"), ("phone", "TEXT")],
     "om_assets": [("original_path", "TEXT"), ("fit", "TEXT NOT NULL DEFAULT 'whole' CHECK (fit IN ('whole', 'fill'))")],
     "research_findings": [
@@ -546,6 +623,30 @@ def _make_users_broker_only(conn):
         conn.execute("PRAGMA foreign_keys = ON")
 
 
+def next_broker_id(conn):
+    """The next Broker ID, after every one ever given out (an ID is never reused)."""
+    highest = conn.execute("SELECT MAX(CAST(SUBSTR(broker_id, 5) AS INTEGER)) FROM employees "
+                           "WHERE broker_id LIKE 'BRK-%'").fetchone()[0]
+    return f"BRK-{max(highest or 0, FIRST_BROKER_NUMBER - 1) + 1}"
+
+
+def _give_everything_an_owner(conn):
+    """Moving up to schema 6: copy each user to employees as a broker, and give every deal, meeting and email an
+    owner. A deal keeps the user it pointed at; everything else goes to the first broker."""
+    if conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0] == 0:
+        for user in conn.execute("SELECT * FROM users ORDER BY id").fetchall():
+            conn.execute(
+                "INSERT INTO employees (name, email, is_broker, broker_id, title, phone, created_by) "
+                "VALUES (?, ?, 1, ?, ?, ?, 'Moved from the old login')",
+                (user["full_name"], user["email"], next_broker_id(conn), user["title"], user["phone"]))
+    if "owner_user_id" in {row["name"] for row in conn.execute("PRAGMA table_info(deals)")}:
+        conn.execute("""UPDATE deals SET owner_id = (SELECT e.id FROM users u JOIN employees e ON e.email = u.email
+                                                     WHERE u.id = deals.owner_user_id) WHERE owner_id IS NULL""")
+    first = conn.execute("SELECT MIN(id) FROM employees WHERE is_broker = 1").fetchone()[0]
+    for table in ("deals", "meetings", "emails"):
+        conn.execute(f"UPDATE {table} SET owner_id = ? WHERE owner_id IS NULL", (first,))
+
+
 def init_db(db_path=None):
     """Create all tables if they do not exist yet, add any columns a newer version needs, and record the version."""
     conn = get_connection(db_path)
@@ -554,6 +655,8 @@ def init_db(db_path=None):
         _retire_old_drafts_table(conn)
         _add_missing_columns(conn)
         conn.executescript(SCHEMA)
+        if schema_version(conn) < 6:
+            _give_everything_an_owner(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
     finally:

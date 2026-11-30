@@ -35,7 +35,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import ai_limits, gemini, om_assets, om_calc, om_drafting, om_engine, om_facts, om_slots, qa
+from services import ai_limits, gemini, om_assets, om_calc, om_drafting, om_engine, om_facts, om_slots, permissions, qa
 
 log = logging.getLogger(__name__)
 
@@ -375,6 +375,7 @@ def _worker(deal_id, email, db_path):
         _set(deal_id, running=False, step="", finished=time.time(), lines=["The AI Teammate stopped unexpectedly."])
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def start(deal_id, email=None, db_path=None, min_gap=30):
     """Start a background run for this deal unless one is running or one started in the last min_gap seconds."""
     if not enabled():

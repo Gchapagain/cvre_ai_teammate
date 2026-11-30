@@ -11,7 +11,7 @@ from datetime import date
 from google.genai import types
 
 import db
-from services import gemini, metrics, qa
+from services import gemini, metrics, permissions, qa
 
 STATUS_GENERATED = "Generated, not sent"
 STATUS_FLAGGED = "Flagged for producer"
@@ -115,6 +115,7 @@ def _write(db_path, sql, params):
         conn.close()
 
 
+@permissions.allowed(permissions.ANALYST)
 def generate_draft(deal_id, client=None, db_path=None, model=None, record_to=None, replay_from=None, today=None):
     """Write and save a new draft for a deal. Uses one Gemini request. Returns the draft ID.
 
@@ -144,6 +145,7 @@ def get_draft(draft_id, db_path=None):
     return dict(row) if row else None
 
 
+@permissions.allowed(permissions.ANALYST)
 def save_edit(draft_id, text, db_path=None):
     """Save a person's changes. An edited draft goes back to 'Generated, not sent' until approved again."""
     text = (text or "").strip()
@@ -153,10 +155,12 @@ def save_edit(draft_id, text, db_path=None):
            (text, STATUS_GENERATED, draft_id))
 
 
+@permissions.allowed(permissions.ANALYST)
 def flag_for_producer(draft_id, db_path=None):
     _write(db_path, "UPDATE drafts SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (STATUS_FLAGGED, draft_id))
 
 
+@permissions.allowed(permissions.ANALYST)
 def approve(draft_id, db_path=None, today=None):
     """A person approves the draft. Refused while it contains a number that is not in the deal data."""
     draft = get_draft(draft_id, db_path)

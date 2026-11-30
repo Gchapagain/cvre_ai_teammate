@@ -1,5 +1,5 @@
-"""Home: the first page after sign-in. A greeting, a scrolling strip of the broker's projects with their
-progress, and (from Stage 2) the notification feed. Everything shown comes from the database; nothing is assumed.
+"""Home: the first page for brokers and analysts. A greeting, a scrolling strip of projects with their progress,
+and the notification feed (a shorter one, with messages kept apart, for a broker). Everything shown comes from the database; nothing is assumed.
 """
 
 from datetime import datetime
@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from app import images, nav, om_status, queries, style
+from app import access, images, nav, om_status, queries, style
 from app.views import feed_view, quick_add, rename
 from services import feed, progress
 
@@ -59,12 +59,12 @@ def greeting(user, now):
 def needs_you_count(now):
     """How many things need the person today: open flags and meetings in the next 24 hours (the feed's
     "Needs you now" group)."""
-    return feed.needs_you(feed.build(queries.feed_rows(), now))
+    return feed.needs_you(queries.feed_items(now)[1])
 
 
 def unread_count():
     """For the bell in the top bar: feed items the person has not read."""
-    return feed.unread(feed.build(queries.feed_rows(), local_now()))
+    return feed.unread(queries.feed_items(local_now())[1])
 
 
 def summary_line(count):
@@ -79,19 +79,46 @@ def facts_for(project):
                           findings_reviewed=project["findings_reviewed"], approved=project["status"] == "Approved")
 
 
-def progress_html(result):
+def _bar_html(percent, colour, label, text, note):
     return (f'<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" '
-            f'aria-valuenow="{result.percent}" aria-label="{result.count} of {result.total} steps done">'
-            f'<div class="progress-track"><span class="progress-fill {result.colour}" style="width:{result.percent}%"></span></div>'
-            f'<div class="progress-text"><b>{result.percent}%</b><span>{result.count} of {result.total} steps</span></div>'
-            f'<div class="progress-next">{escape(result.next_step)}</div></div>')
+            f'aria-valuenow="{percent}" aria-label="{escape(label)}">'
+            f'<div class="progress-track"><span class="progress-fill {colour}" style="width:{percent}%"></span></div>'
+            f'<div class="progress-text"><b>{percent}%</b><span>{escape(text)}</span></div>'
+            f'<div class="progress-next">{escape(note)}</div></div>')
+
+
+def progress_html(result):
+    return _bar_html(result.percent, result.colour, f"{result.count} of {result.total} steps done",
+                     f"{result.count} of {result.total} steps", result.next_step)
+
+
+def analyst_work(project):
+    """The analyst's work on a deal, counted from saved rows: '2 of 2 documents read · 0 of 1 flags resolved'."""
+    parts = []
+    if project["documents"]:
+        parts.append(f"{project['documents_read']} of {project['documents']} documents read")
+    if project["flags"]:
+        parts.append(f"{project['flags'] - project['open_flags']} of {project['flags']} flags resolved")
+    return " · ".join(parts) or "No documents yet"
+
+
+def broker_progress_html(project, om_state):
+    """A broker's progress bar: how much of the OM is approved, then the deal's steps and the analyst's work."""
+    steps = progress.calculate(facts_for(project))
+    return _bar_html(om_state.percent, om_state.colour, f"OM {om_state.percent}% complete", "OM complete",
+                     f"{steps.count} of {steps.total} deal steps done · {analyst_work(project)}")
 
 
 def _project_card(project):
-    result = progress.calculate(facts_for(project))
+    om = om_status.state(project["id"])
+    if access.is_broker():
+        colour, bar = om.colour, broker_progress_html(project, om)
+    else:
+        result = progress.calculate(facts_for(project))
+        colour, bar = result.colour, progress_html(result)
     picture, is_photo = images.picture(project)
     label = "" if is_photo else '<span class="pic-label">Illustration</span>'
-    with st.container(key=f"proj_card_{result.colour}_{project['id']}"):
+    with st.container(key=f"proj_card_{colour}_{project['id']}"):
         style.html(f'<div class="proj-pic"><img src="{picture}" alt="">{label}</div>')
         if rename.is_editing("home", project["id"]):
             rename.form(project, "home")
@@ -104,7 +131,7 @@ def _project_card(project):
                 rename.pencil(project, "home")
         meta = " · ".join(part for part in (project["property_type"], project["submarket"]) if part)
         style.html(f'<div class="proj-meta">{escape(meta)}</div><div class="proj-pills">{style.pill(project["status"])}'
-                   f'{om_status.badge_html(om_status.state(project["id"]))}</div>{progress_html(result)}')
+                   f'{om_status.badge_html(om)}</div>{bar}')
 
 
 def legend_html():

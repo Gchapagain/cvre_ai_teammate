@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import db
+from services import permissions
 
 PROPERTY_TYPES = ["Industrial", "Office", "Retail", "Multifamily", "Flex", "Other"]
 NOTE_SOURCES = ("Recording", "Typed")
@@ -26,13 +27,22 @@ def _write(db_path, sql, params):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def create_deal(name, property_type=None, location=None, status="New", db_path=None):
     """Add a deal and return its ID. A deal must have a name; everything else may be blank."""
     name = (name or "").strip()
     if not name:
         raise ValueError("A deal needs a name.")
-    return _write(db_path, "INSERT INTO deals (name, property_type, submarket, status) VALUES (?, ?, ?, ?)",
-                  (name, property_type or None, (location or "").strip() or None, status))
+    db.init_db(db_path)
+    conn = db.get_connection(db_path)
+    try:
+        with conn:  # the deal belongs to the signed-in broker, or the broker the signed-in analyst works for
+            return conn.execute(
+                "INSERT INTO deals (name, property_type, submarket, status, owner_id) VALUES (?, ?, ?, ?, ?)",
+                (name, property_type or None, (location or "").strip() or None, status,
+                 permissions.owner_for_new(conn))).lastrowid
+    finally:
+        conn.close()
 
 
 NAME_MAX = 100
@@ -54,8 +64,10 @@ def check_name(name, deal_id=None, db_path=None):
         raise ValueError(f"Keep the name to {NAME_MAX} characters or fewer (this one has {len(clean)}).")
     conn = db.get_connection(db_path)  # a plain read: the dialog checks as the person types, so nothing is written here
     try:
-        same = conn.execute("SELECT COUNT(*) FROM deals WHERE LOWER(name) = LOWER(?) AND id IS NOT ?",
-                            (clean, deal_id)).fetchone()[0]
+        # Only among the deals this person can see: a warning must not reveal another broker's deal names.
+        owner = permissions.scope()
+        same = conn.execute("SELECT COUNT(*) FROM deals WHERE LOWER(name) = LOWER(?) AND id IS NOT ? "
+                            "AND (? IS NULL OR owner_id = ?)", (clean, deal_id, owner, owner)).fetchone()[0]
     finally:
         conn.close()
     return clean, (f"Another deal is already called '{clean}'. You can keep it, but a different name avoids mix-ups."
@@ -71,6 +83,7 @@ def _clean_details(property_type, location):
     return property_type or None, location
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def quick_create(name, property_type=None, location=None, db_path=None):
     """The "+" button: a deal with just a name (type and location optional). Returns (deal ID, warning or None)."""
     clean, warning = check_name(name, db_path=db_path)
@@ -105,6 +118,7 @@ def _sync_om_name(conn, deal_id, old, new, user):
     return was_approved
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def update_details(deal_id, changes, user, db_path=None):
     """Rename a deal or change its type or location: one person's click, never the AI.
 
@@ -155,6 +169,7 @@ def _name_slides():
     return [slide.title for slide in om_template.load().slides if NAME_SLOT in slide.slots]
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def undo_changes(change_ids, user, db_path=None):
     """Put back the old values of the given changes (the "Undo" after a rename). Returns the labels undone.
 
@@ -182,6 +197,7 @@ def undo_changes(change_ids, user, db_path=None):
     return undone
 
 
+@permissions.allowed(permissions.ANALYST)
 def set_status(deal_id, status, db_path=None):
     _write(db_path, "UPDATE deals SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (status, deal_id))
 
@@ -192,6 +208,7 @@ def _safe_name(filename):
     return name or "upload"
 
 
+@permissions.allowed(permissions.ANALYST)
 def save_upload(deal_id, filename, data, db_path=None, upload_dir=None):
     """Save an uploaded file to disk and record it as Received. Returns (document ID, path)."""
     folder = Path(upload_dir or UPLOAD_DIR) / str(deal_id)
@@ -211,10 +228,12 @@ def save_upload(deal_id, filename, data, db_path=None, upload_dir=None):
     return document_id, path
 
 
+@permissions.allowed(permissions.ANALYST)
 def set_document_type(document_id, doc_type, db_path=None):
     _write(db_path, "UPDATE documents SET doc_type = ? WHERE id = ?", (doc_type, document_id))
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def add_note(deal_id, text, source, db_path=None):
     """Save a note exactly as the person left it. Returns the note ID."""
     text = (text or "").strip()
@@ -229,6 +248,7 @@ PHOTO_TYPES = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b
 PHOTO_MAX_BYTES = 5 * 1024 * 1024
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def set_photo(deal_id, filename, data, db_path=None, upload_dir=None):
     """Save a person's photo of the property and use it instead of the illustration. Returns its path.
 

@@ -1,15 +1,14 @@
-"""Deal workspace: a header card, then the Review, Documents, Data and Ask AI tabs."""
+"""Deal workspace: a header card, then the tabs. An analyst has them all; a broker has OM and Recommendations."""
 
 from html import escape
 
 import streamlit as st
 
-from app import images, nav, om_status, queries, style
-from app.views import ask_ai, data_tab, documents_tab, om_tab, recommendations_tab, rename, review
+from app import access, images, nav, om_status, queries, style
+from app.views import ask_ai, data_tab, documents_tab, home, om_tab, recommendations_tab, rename, review
 from services import deals, metrics
 
-# The last tab is styled as the gold AI tab in app/style.py.
-ASK_AI_TAB = ":material/auto_awesome: Ask AI"
+ASK_AI_TAB = nav.ASK_AI_TAB
 
 
 def tab_labels(document_count):
@@ -33,7 +32,8 @@ def header_line(deal, units, documents):
 
 
 def _header(deal, units, documents):
-    chips = "".join(f'<span class="chip">from {escape(doc["filename"])}</span>'
+    broker = access.is_broker()  # a calmer header: no file names, but the progress, which includes the analyst's work
+    chips = "" if broker else "".join(f'<span class="chip">from {escape(doc["filename"])}</span>'
                     for doc in documents if doc["used_for"] == "Rent roll")
     picture, is_photo = images.picture(deal)
     with st.container(border=True, key="deal_header"):
@@ -50,8 +50,11 @@ def _header(deal, units, documents):
                                         width="content")
                             rename.pencil(deal, "header")
                     style.html(f'<div class="deal-meta">{escape(header_line(deal, units, documents))}</div>')
-            st.markdown(f'<div class="deal-pills">{style.pill(deal["status"])}{om_status.badge_html(om_status.state(deal["id"]))}'
+            om = om_status.state(deal["id"])
+            st.markdown(f'<div class="deal-pills">{style.pill(deal["status"])}{om_status.badge_html(om)}'
                         '</div>', unsafe_allow_html=True, width="content")
+        if broker:
+            style.html(f'<div class="deal-progress">{home.broker_progress_html(queries.projects(deal["id"])[0], om)}</div>')
         _change_photo(deal, is_photo)
 
 
@@ -74,17 +77,31 @@ def _change_photo(deal, is_photo):
 
 def render():
     deal = queries.get_deal(st.session_state.get("deal_id"))
+    broker = access.is_broker()
     with st.container(key="breadcrumb", horizontal=True, vertical_alignment="center"):
-        st.button("All deals", key="back_to_deals", type="tertiary", on_click=nav.go_all_deals)
+        if broker:
+            st.button("Home", key="back_to_home", type="tertiary", on_click=nav.go_home)
+        else:
+            st.button("All deals", key="back_to_deals", type="tertiary", on_click=nav.go_all_deals)
         name = escape(deal["name"]) if deal else "Deal not found"
         st.markdown(f'<div class="crumb"><span class="sep">›</span><span class="here">{name}</span></div>',
                     unsafe_allow_html=True, width="content")
     if deal is None:
         st.warning("That deal could not be found.")
         return
+    if not access.tab_allowed(st.session_state.get("deal_tabs")):  # a broker followed a link to an analyst's tab
+        access.not_available((access.ANALYST,), deal["id"])
+        return
     units, documents = queries.deal_units(deal["id"]), queries.deal_documents(deal["id"])
     _header(deal, units, documents)
 
+    if broker:
+        om, recommendations = st.tabs(list(access.BROKER_TABS), key="deal_tabs", on_change="rerun")
+        with om:
+            om_tab.render(deal)
+        with recommendations:
+            recommendations_tab.render(deal)
+        return
     labels = tab_labels(len(documents))
     st.session_state.documents_tab_label = labels[1]
     if st.session_state.get("deal_tabs") == "Documents":  # a link that does not know the count badge

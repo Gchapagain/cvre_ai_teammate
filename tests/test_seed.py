@@ -30,9 +30,9 @@ class SeedTestCase(unittest.TestCase):
 
 
 class TestSeededDeals(SeedTestCase):
-    def test_three_deals_with_the_three_statuses(self):
+    def test_four_deals_covering_the_three_statuses(self):
         deals = self.query("SELECT name, status FROM deals ORDER BY id")
-        self.assertEqual([d["status"] for d in deals], ["Needs Review", "Extracting", "Approved"])
+        self.assertEqual([d["status"] for d in deals], ["Needs Review", "Extracting", "Approved", "Needs Review"])
         for deal in deals:
             self.assertIn("SAMPLE - fictional", deal["name"])
 
@@ -41,9 +41,26 @@ class TestSeededDeals(SeedTestCase):
         self.assertEqual(deal["submarket"], "Alliance, Fort Worth, TX")
         self.assertIn("SAMPLE - fictional", deal["name"])
 
-    def test_one_demo_broker(self):
-        users = self.query("SELECT email, full_name, role FROM users ORDER BY id")
-        self.assertEqual(users, [{"email": "demo.broker@example.com", "full_name": "Avery Sample", "role": "Broker"}])
+    def test_the_four_named_people_and_25_more_all_labelled_fictional(self):
+        people = {p["name"]: p for p in self.query("SELECT * FROM employees")}
+        avery, jules = people["Avery Sample"], people["Jules Dual (SAMPLE)"]
+        riley, morgan = people["Riley Analyst (SAMPLE)"], people["Morgan Admin (SAMPLE)"]
+        self.assertEqual((avery["broker_id"], avery["is_broker"], avery["is_analyst"]), ("BRK-1001", 1, 0))
+        self.assertEqual((riley["works_for_broker_id"], riley["is_analyst"], riley["broker_id"]), (avery["id"], 1, None))
+        self.assertEqual((jules["is_broker"], jules["is_analyst"], jules["works_for_broker_id"]), (1, 1, jules["id"]))
+        self.assertEqual((morgan["is_admin"], morgan["is_broker"], morgan["is_analyst"]), (1, 0, 0))
+        self.assertEqual(len(people), 4 + 25)
+        self.assertGreaterEqual(len({p["office"] for p in people.values()}), 8)
+        self.assertEqual({p["status"] for p in people.values()}, {"Active", "Disabled"})
+        self.assertTrue(all("sample" in name.lower() and p["email"].endswith("@example.com") for name, p in people.items()))
+        created = self.query("SELECT COUNT(*) AS n FROM access_log WHERE action = 'Account created'")[0]["n"]
+        self.assertEqual(created, len(people))
+
+    def test_every_deal_meeting_and_email_belongs_to_a_broker(self):
+        owners = self.query("SELECT e.name, COUNT(*) AS n FROM deals d JOIN employees e ON e.id = d.owner_id GROUP BY e.id")
+        self.assertEqual(owners, [{"name": "Avery Sample", "n": 3}, {"name": "Jules Dual (SAMPLE)", "n": 1}])
+        for table in ("deals", "meetings", "emails"):
+            self.assertEqual(self.query(f"SELECT id FROM {table} WHERE owner_id IS NULL"), [])
 
     def test_extracting_deal_has_a_document_and_no_numbers(self):
         deal_id = self.deals["quillhaven"]
@@ -164,9 +181,9 @@ class TestResetFlag(unittest.TestCase):
         for _ in range(2):
             code, output = self.run_main(["--reset"])
             self.assertEqual(code, 0)
-            self.assertIn("3 sample deals", output)
+            self.assertIn("4 sample deals", output)
         conn = db.get_connection(self.db_path)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0], 3)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM deals").fetchone()[0], 4)
         conn.close()
 
 

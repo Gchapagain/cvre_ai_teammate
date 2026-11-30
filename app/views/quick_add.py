@@ -6,7 +6,7 @@ phone bottom bar. One required field; type and location are optional. No AI (0 G
 
 import streamlit as st
 
-from app import nav
+from app import access, nav
 from app.views import new_deal
 from services import deals
 
@@ -52,6 +52,8 @@ def _dialog():
     if st.button("Create", key="qa_create", type="primary", icon=":material/check:", width="stretch"):
         _create(name, property_type, location)
     st.caption("Creates the deal straight away (status New) and opens its OM on slide 1. No AI is used.")
+    if access.is_broker():  # reading documents is the analyst's part
+        return
     if st.button("More ways to start (upload files or describe it to the AI)", key="qa_more", type="tertiary"):
         nav.close_dialog()
         new_deal._open()

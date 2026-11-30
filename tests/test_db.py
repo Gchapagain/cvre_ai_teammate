@@ -76,12 +76,23 @@ class TestSchema(SchemaTestCase):
             with self.subTest(table):
                 self.assertFalse({"is_flagged", "flag_reason"} & self.columns(table))
 
-    def test_broker_is_the_only_role(self):
-        self.conn.execute("INSERT INTO users (email, full_name, role) VALUES ('a@example.com', 'A', 'Broker')")
-        for role in ("Agent", "Analyst", "Administrator", "broker"):
-            with self.subTest(role):
-                with self.assertRaises(sqlite3.IntegrityError):
-                    self.conn.execute("INSERT INTO users (email, full_name, role) VALUES (?, 'B', ?)", (f"{role}@example.com", role))
+    def test_employee_rules_are_enforced_by_the_database(self):
+        def add(email, **values):
+            columns = {"name": "A", "email": email, **values}
+            self.conn.execute(f"INSERT INTO employees ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                              tuple(columns.values()))
+        add("a@example.com", is_broker=1, broker_id="BRK-1001")
+        for name, email, values in (
+                ("the same email, in capitals", "A@EXAMPLE.COM", {"is_admin": 1}),
+                ("no role", "b@example.com", {}),
+                ("administrator and broker", "b@example.com", {"is_admin": 1, "is_broker": 1, "broker_id": "BRK-9"}),
+                ("broker without a Broker ID", "b@example.com", {"is_broker": 1}),
+                ("a Broker ID that is taken", "b@example.com", {"is_broker": 1, "broker_id": "BRK-1001"}),
+                ("works for a broker but is not an analyst", "b@example.com", {"is_admin": 1, "works_for_broker_id": 1}),
+                ("unknown status", "b@example.com", {"is_admin": 1, "status": "Away"})):
+            with self.subTest(name), self.assertRaises(sqlite3.IntegrityError):
+                add(email, **values)
+        self.assertNotIn("password", " ".join(self.columns("employees")))
 
     def test_research_sources_stores_published_and_retrieved_dates(self):
         job_id = self.conn.execute(
@@ -105,12 +116,13 @@ class TestPaths(unittest.TestCase):
     def test_the_committed_demo_database_is_fresh_sample_data(self):
         conn = db.get_connection(db.PROJECT_ROOT / "sample_data" / "demo.db")
         deals = [r["name"] for r in conn.execute("SELECT name FROM deals ORDER BY id")]
-        users = [tuple(r) for r in conn.execute("SELECT full_name, role FROM users")]
+        people = [r["name"] for r in conn.execute("SELECT name FROM employees ORDER BY id")]
+        memos = conn.execute("SELECT COUNT(*) FROM memos").fetchone()[0]
         edits = conn.execute("SELECT COUNT(*) FROM edits").fetchone()[0]
         conn.close()
-        self.assertEqual(len(deals), 3)
+        self.assertEqual(len(deals), 4)
         self.assertTrue(all("SAMPLE - fictional" in name for name in deals))
-        self.assertEqual(users, [("Avery Sample", "Broker")])
+        self.assertEqual((people[0], len(people), memos), ("Avery Sample", 29, 0))
         self.assertEqual(edits, 0)
 
     def test_the_committed_demo_database_is_at_the_current_schema_version(self):
@@ -156,6 +168,42 @@ class TestSchemaVersion(unittest.TestCase):
             conn.close()
         self.assertEqual(row, {"name": "Old Sample Deal", "photo_path": None})
         self.assertEqual(self.version(), db.SCHEMA_VERSION)
+
+
+class TestMovingUpToRoles(unittest.TestCase):
+    """A version 5 database (one Broker, no owners) becomes version 6 without losing a row."""
+
+    def test_the_broker_moves_over_and_everything_gets_an_owner(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "v5.db"
+            db.init_db(path)
+            conn = db.get_connection(path)
+            with conn:  # put it back to how version 5 was
+                conn.execute("DELETE FROM employees")
+                conn.execute("INSERT INTO users (email, full_name, role, title, phone) "
+                             "VALUES ('demo.broker@example.com', 'Avery Sample', 'Broker', 'SVP (sample)', '(555) 010-0142')")
+                conn.execute("INSERT INTO users (email, full_name, role) VALUES ('two@example.com', 'Second Sample', 'Broker')")
+                conn.execute("INSERT INTO deals (name) VALUES ('Nobody named')")
+                conn.execute("INSERT INTO deals (name, owner_user_id) VALUES ('The second broker', 2)")
+                conn.execute("INSERT INTO meetings (title, starts_at) VALUES ('Call', '2026-01-01 10:00:00')")
+                conn.execute("INSERT INTO emails (sender, subject, received_at) VALUES ('A', 'B', '2026-01-01 10:00:00')")
+                conn.execute("INSERT INTO notification_state (item_key, read_at) VALUES ('flag:1', '2026-01-01 10:00:00')")
+                conn.execute("PRAGMA user_version = 5")
+            conn.close()
+            db.init_db(path)
+            db.init_db(path)  # running it twice is harmless
+            conn = db.get_connection(path)
+            people = [tuple(r) for r in conn.execute("SELECT name, is_broker, broker_id, title, phone FROM employees ORDER BY id")]
+            owners = {t: [r[0] for r in conn.execute(f"SELECT e.name FROM {t} x JOIN employees e ON e.id = x.owner_id ORDER BY x.id")]
+                      for t in ("deals", "meetings", "emails")}
+            kept = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "notification_state")]
+            problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+            conn.close()
+        self.assertEqual(people, [("Avery Sample", 1, "BRK-1001", "SVP (sample)", "(555) 010-0142"),
+                                  ("Second Sample", 1, "BRK-1002", None, None)])
+        self.assertEqual(owners, {"deals": ["Avery Sample", "Second Sample"], "meetings": ["Avery Sample"],
+                                  "emails": ["Avery Sample"]})
+        self.assertEqual((kept, problems), ([2, 1], []))
 
 
 class TestOldThreeRoleUsersTable(unittest.TestCase):

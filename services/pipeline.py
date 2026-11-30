@@ -3,7 +3,7 @@
 from collections import Counter
 
 import db
-from services import extraction, rent_totals, validation
+from services import extraction, permissions, rent_totals, validation
 
 
 def _save_stated_totals(path, deal_id, document_id, db_path):
@@ -19,6 +19,7 @@ def _save_stated_totals(path, deal_id, document_id, db_path):
         conn.close()
 
 
+@permissions.allowed(permissions.ANALYST)
 def process_deal(xlsx_path, deal_id, client=None, db_path=None, **extraction_options):
     """Extract a rent roll, then validate it. Returns a short summary.
 

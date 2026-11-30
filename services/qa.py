@@ -16,7 +16,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 import db
-from services import gemini
+from services import gemini, permissions
 
 LABEL_FROM_DEAL = "From this deal"
 LABEL_FROM_DEALS = "From these deals"
@@ -259,11 +259,14 @@ def label_all_reply(reply, all_data, contexts, overview):
     return Answer(reply.answer, LABEL_FROM_DEALS, sources, deals=deals)
 
 
+@permissions.allowed(permissions.ANALYST)
 def ask_all(question, history=(), client=None, db_path=None, model=None):
-    """Answer one question from every deal in the database, naming the deals the answer used."""
+    """Answer one question from every deal the person can see, naming the deals the answer used."""
+    owner = permissions.scope()
     conn = db.get_connection(db_path)
     try:
-        deal_ids = [row["id"] for row in conn.execute("SELECT id FROM deals ORDER BY id")]
+        deal_ids = [row["id"] for row in conn.execute("SELECT id FROM deals WHERE ? IS NULL OR owner_id = ? ORDER BY id",
+                                                            (owner, owner))]
     finally:
         conn.close()
     all_data = [load_deal_data(deal_id, db_path) for deal_id in deal_ids]
@@ -277,6 +280,7 @@ def ask_all(question, history=(), client=None, db_path=None, model=None):
     return label_all_reply(_generate(QaAllReply, prompt, client, model), all_data, contexts, overview)
 
 
+@permissions.allowed(permissions.ANALYST)
 def ask(deal_id, question, history=(), client=None, db_path=None, model=None):
     """Answer one question about one deal. Raises gemini.GeminiError if Gemini cannot be reached."""
     data = load_deal_data(deal_id, db_path)

@@ -234,7 +234,7 @@ class TestAllDeals(QaTestCase):
         prompts = []
         self.ask_all("x", deals=[FALLOWMERE], sources=["rent_roll.xlsx"], prompts=prompts)
         for expected in (FALLOWMERE, BRINDLEWICK, "Quillhaven Flex Center", "Vantor Robotics Lab",
-                         "Pemberly Sock Emporium", "Number of deals: 3", "Use ONLY the DEAL DATA"):
+                         "Pemberly Sock Emporium", "Number of deals: 4", "Use ONLY the DEAL DATA"):
             self.assertIn(expected, prompts[0])
 
     def test_quota_and_bad_replies_raise_errors(self):

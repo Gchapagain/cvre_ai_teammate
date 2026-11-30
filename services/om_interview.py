@@ -22,7 +22,7 @@ from pathlib import Path
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from services import gemini, om_slots, qa
+from services import gemini, om_slots, permissions, qa
 
 # Slots a person fills somewhere else on the OM tab, not by typing an answer.
 ELSEWHERE = {"financial.sale_price": "pricing", "contacts.list": "settings"}
@@ -90,6 +90,7 @@ def client_message(property_name, items, broker_name, client_name=None):
     return "\n".join(lines)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def save_client_questions(deal_id, items, message, user, db_path=None):
     """Record that these questions were prepared for the client (the person sends the message themselves)."""
     conn = om_slots._connect(db_path)
@@ -103,6 +104,7 @@ def save_client_questions(deal_id, items, message, user, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def skip(deal_id, slot_id, question, user, db_path=None):
     conn = om_slots._connect(db_path)
     try:
@@ -114,6 +116,7 @@ def skip(deal_id, slot_id, question, user, db_path=None):
         conn.close()
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def mark_answered(deal_id, slot_ids, db_path=None):
     """Close open questions once their slots have a value."""
     if not slot_ids:
@@ -155,6 +158,7 @@ MESSAGE
 {message}"""
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def friendlier(message, client=None):
     """One Gemini request. Returns the rewritten text, or raises if it dropped a question or added a number."""
     text = str(_ask(FRIENDLIER.format(message=message), client).get("message") or "").strip()
@@ -180,6 +184,7 @@ HINTS = {"bullets": "a list of short bullet points", "currency": "a plain number
          "city_state": "City, ST", "text": "clear sentences"}
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def read_answer(slot, answer, client=None):
     """One Gemini request: the answer in the slot's format, validated. Nothing is saved."""
     hint = HINTS.get((slot.validation or {}).get("kind", "text"), "clear sentences")
@@ -237,6 +242,7 @@ def answerable(state):
             and s.status != "approved"]
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def read_reply(state, reply, client=None):
     """One Gemini request. Returns Checked proposals; nothing is saved."""
     open_slots = {s.slot.id: s for s in answerable(state)}
@@ -275,6 +281,7 @@ def om_slots_display(value):
     return "; ".join(value) if isinstance(value, list) else str(value)
 
 
+@permissions.allowed(permissions.BROKER, permissions.ANALYST)
 def apply(deal_id, proposal, user, origin="client_reply", db_path=None):
     """A person clicked Apply on one proposal: save it as their value, waiting for approval."""
     source = {"kind": origin, "detail": f"{CLIENT_SOURCES[origin]}, read by AI and applied by {user}"}
