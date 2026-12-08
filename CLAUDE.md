@@ -226,12 +226,14 @@ Tables:
 ## Running the app
 - Load sample data (deletes and rebuilds the local database, so it needs the flag): `.venv/bin/python seed.py --reset`
 - Start the app: `.venv/bin/streamlit run streamlit_app.py`
-- Viewing only reads the database (read-only connection in `app/queries.py`). The only writes come from explicit actions through the services (each one role-checked), from signing in (the access log), and from the OM autopilot in the background when a deal page is opened. The app never runs seed.py and never deletes data.
+- Viewing only reads the database (read-only connection in `app/queries.py`). The only writes come from explicit actions through the services (each one role-checked), from signing in (the access log), and from the OM autopilot in the background when a deal page is opened. The app never deletes data. It seeds only when there is no database file at all (a new server, such as Streamlit Community Cloud): `seed.create_if_missing` builds it in a temporary file and moves it into place, and never replaces an existing database.
 - Uploaded files are stored in `uploads/<deal_id>/` (git-ignored). Sample data only: no real client files.
 - Login is a prototype sign-in (no passwords, no real OAuth), and the UI says so.
 - "Time saved" shows "Not measured yet" until the accuracy report. No assumed numbers anywhere.
 
 ## Deploying (Streamlit Community Cloud)
+- The app installs from `requirements.txt` (every package the code imports, pinned) and `packages.txt` (LibreOffice for PDFs). `.venv/`, `.env`, `.env.*` and `.streamlit/secrets.toml` are git-ignored.
+- If the database file is missing on start, the app builds the sample data itself (a few seconds, once).
 - The deployed app uses the committed sample database `sample_data/demo.db` (the only .db file in git; it holds freshly seeded sample data only). Rebuild it with `CBRE_DB_PATH=sample_data/demo.db .venv/bin/python seed.py --reset` and commit it.
 - In the app's Secrets on Streamlit Cloud, set `CBRE_DB_PATH = "sample_data/demo.db"` and `GEMINI_API_KEY = "..."` (and any other keys). Optionally set the AI rate limits there too. The app copies plain text Secrets into its settings at start-up. Never commit `.streamlit/secrets.toml`.
 - Streamlit Cloud's disk is temporary: edits, approvals and new deals reset to the sample data when the app restarts or is redeployed.

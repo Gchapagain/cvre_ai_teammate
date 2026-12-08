@@ -8,8 +8,10 @@ import streamlit as st
 
 from app import access, icons, style
 from services import employees
-from services.permissions import ADMIN, ANALYST, BROKER, ROLES
+from services.permissions import ADMIN, ANALYST, BROKER
 
+# The order the role buttons are shown in on this page only. Permissions and role names are unchanged.
+LOGIN_ORDER = (BROKER, ANALYST, ADMIN)
 ROLE_NOTES = {ADMIN: ("People and access", ":material/admin_panel_settings:"),
               BROKER: ("Your deals, OMs and memos", ":material/handshake:"),
               ANALYST: ("Documents, numbers and review", ":material/query_stats:")}
@@ -149,7 +151,7 @@ def render():
                        "made), then start it again.")
         chosen = st.session_state.get("login_role")
         with st.container(key="login_roles"):
-            for role in ROLES:
+            for role in LOGIN_ORDER:
                 st.button(role, key=f"login_role_{role.lower()}", icon=ROLE_NOTES[role][1], on_click=_choose, args=(role,),
                           type="primary" if role == chosen else "secondary", width="stretch")
         if chosen:

@@ -37,7 +37,7 @@ python3 -m venv .venv
 
 Open http://localhost:8501 choose a role, click a sample person's name to fill in their details, then click **Continue with Google** (prototype sign-in).
 
-`seed.py --reset` deletes the local database and rebuilds it from the sample files. Without `--reset` it does nothing.
+`seed.py --reset` deletes the local database and rebuilds it from the sample files. Without `--reset` it does nothing. If you start the app with no database file at all, it builds the sample data itself the first time.
 
 ### Keys (`.env`)
 
@@ -62,6 +62,8 @@ Without a key, that feature shows "Not set up" and explains where to get one. Ev
    GEMINI_API_KEY = "your-key-here"
    ```
 3. Reboot the app.
+
+Streamlit Cloud installs `requirements.txt` (Python packages) and `packages.txt` (LibreOffice, for OM PDFs). If the database file is missing when the app starts, it builds the sample data itself (a few seconds, once); it never replaces a database that exists. Never add `.env` or `.streamlit/secrets.toml` to git: both are git-ignored, and keys belong in the app's Secrets.
 
 The deployed app uses the committed sample database `sample_data/demo.db`. The schema has a version number (`SCHEMA_VERSION` in `db.py`); the app brings an older database up to date when it starts. To rebuild it after changing the sample data or the schema:
 

@@ -1,4 +1,5 @@
 .env
+.env.*
 .venv/
 *.db
 # The one database that is committed: freshly seeded sample data for the deployed demo.

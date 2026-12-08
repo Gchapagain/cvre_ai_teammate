@@ -127,9 +127,13 @@ PAGES = {"home": home.render, "deal": deal.render, "dashboard": dashboard.render
          "add_employee": add_employee.render, "access_log": access_log_page.render}
 
 
-if not queries.database_ready():
+if not db.DB_PATH.exists():  # a new server, such as Streamlit Community Cloud: start from the sample data
+    import seed
+    with st.spinner("Setting up the sample data for the first time..."):
+        seed.create_if_missing(db.DB_PATH)
+if not queries.database_ready():  # a database file with no deals in it: left alone, never replaced
     st.title("CBRE AI Teammate")
-    st.warning("There is no sample data yet. Stop the app, run this in the project folder, then start it again:")
+    st.warning("The database has no sample deals. Stop the app, run this in the project folder, then start it again:")
     st.code(".venv/bin/python seed.py --reset")
     st.stop()
 if queries.schema_version() < db.SCHEMA_VERSION:

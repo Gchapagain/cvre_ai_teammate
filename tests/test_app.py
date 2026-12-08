@@ -72,7 +72,7 @@ class TestLogin(AppTestCase):
 
     def test_the_role_comes_first_then_the_form(self):
         self.assertFalse(self.app.exception)
-        self.assertEqual([b.label for b in self.app.button], ["Administrator", "Broker", "Analyst"])
+        self.assertEqual([b.label for b in self.app.button], ["Broker", "Analyst", "Administrator"])
         self.assertEqual(len(self.app.text_input), 0)
         for role in ("administrator", "broker"):
             self.app.button(key=f"login_role_{role}").click().run()
@@ -1961,17 +1961,49 @@ class TestCloudSecrets(unittest.TestCase):
             os.environ.pop("CBRE_TEST_SETTING", None)
 
 
-class TestNoSampleData(unittest.TestCase):
-    def test_missing_database_shows_instructions_and_creates_nothing(self):
+class TestFirstStart(unittest.TestCase):
+    """A new server (Streamlit Community Cloud) has no database file: the app builds the sample one."""
+
+    def test_a_missing_database_is_created_from_the_sample_data_and_people_can_sign_in(self):
         with tempfile.TemporaryDirectory() as folder:
-            missing = Path(folder) / "missing.db"
-            with mock.patch.object(db, "DB_PATH", missing):
+            missing = Path(folder) / "new" / "demo.db"
+            with mock.patch.object(db, "DB_PATH", missing), \
+                    mock.patch.dict(os.environ, {"CBRE_DB_PATH": str(missing)}):
+                app = AppTest.from_file(APP, default_timeout=60).run()
+                self.assertFalse(app.exception, [e.value for e in app.exception])
+                self.assertTrue(missing.exists())
+                self.assertEqual(list(missing.parent.iterdir()), [missing])  # no half-built file left behind
+                sign_in(app, "broker")
+                self.assertFalse(app.exception)
+                self.assertEqual(app.session_state["user"]["full_name"], "Avery Sample")
+            conn = db.get_connection(missing)
+            try:
+                counts = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("deals", "employees")]
+                self.assertEqual((counts, db.schema_version(conn)), ([4, 29], db.SCHEMA_VERSION))
+            finally:
+                conn.close()
+
+    def test_an_existing_database_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            existing = Path(folder) / "empty.db"
+            db.init_db(existing)  # a database with no deals in it
+            before = existing.read_bytes()
+            self.assertFalse(seed.create_if_missing(existing))
+            with mock.patch.object(db, "DB_PATH", existing):
                 app = AppTest.from_file(APP, default_timeout=15).run()
             self.assertFalse(app.exception)
-            self.assertIn("no sample data yet", app.warning[0].value)
+            self.assertIn("no sample deals", app.warning[0].value)
             self.assertIn("seed.py --reset", app.code[0].value)
             self.assertEqual(len(app.button), 0)
-            self.assertFalse(missing.exists())
+            self.assertEqual(existing.read_bytes(), before)
+
+    def test_a_failed_build_leaves_nothing_behind(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "demo.db"
+            with mock.patch.object(seed, "seed", side_effect=RuntimeError("disk full")):
+                with self.assertRaisesRegex(RuntimeError, "disk full"):
+                    seed.create_if_missing(target)
+            self.assertEqual(list(Path(folder).iterdir()), [])
 
 
 if __name__ == "__main__":

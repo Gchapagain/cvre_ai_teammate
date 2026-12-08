@@ -555,7 +555,7 @@ def run(page, suffix):
     print("Login page")
     no_error_box(page, "on the login page")
     check("the three roles come first", [b.strip().split("\n")[-1] for b in
-          page.locator('[class*="st-key-login_role_"] button').all_inner_texts()] == ["Administrator", "Broker", "Analyst"])
+          page.locator('[class*="st-key-login_role_"] button').all_inner_texts()] == ["Broker", "Analyst", "Administrator"])
     fill_in_sign_in(page)
     left, card = box(page, ".login-left"), box(page, ".st-key-login_card")
     check("left half is a dark green panel", css(page, ".login-left", "backgroundColor") == "rgb(19, 39, 30)"

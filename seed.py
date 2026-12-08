@@ -8,7 +8,9 @@ Every name and number is made up.
 
 import argparse
 import json
+import os
 import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -321,6 +323,43 @@ def seed(db_path=None):
         validation.validate_deal(deal_id, path)
     sample_om.seed_om(path, deal_ids)
     return deal_ids
+
+
+_first_start = threading.Lock()
+
+
+def create_if_missing(db_path=None):
+    """For a new server (Streamlit Community Cloud): build the sample database if there is no database file at all.
+
+    Never replaces or changes an existing file. The database is built in a temporary file next to it and moved
+    into place only when complete, so a half-built one is never left behind. It runs in its own thread, which
+    counts as setup outside the app (like running this script), so the role checks let it add the sample people.
+    Returns True if it created the database.
+    """
+    path = Path(db_path or db.DB_PATH)
+    with _first_start:  # two visitors at once: only the first builds it
+        if path.exists():
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        building = path.with_name(f".{path.name}.building")
+        problem = []
+
+        def build():
+            try:
+                seed(building)
+            except Exception as error:  # reported below, in the thread that asked
+                problem.append(error)
+        worker = threading.Thread(target=build, name="first-start-seed")
+        worker.start()
+        worker.join()
+        if problem:
+            building.unlink(missing_ok=True)
+            raise problem[0]
+        if path.exists():  # appeared while building: keep it, drop ours
+            building.unlink(missing_ok=True)
+            return False
+        os.replace(building, path)
+        return True
 
 
 def main(argv=None, db_path=None):
